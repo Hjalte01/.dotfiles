@@ -168,6 +168,11 @@ in {
     recommendedProxySettings = true;
     recommendedTlsSettings = true;
     appendHttpConfig = ''
+      # Tailscale Serve supplies the verified identity to this loopback-only vhost.
+      map $http_tailscale_user_login $roblox_review_owner {
+        default 0;
+        include /var/lib/roblox-review-hub/[o]wner.map;
+      }
       map $http_x_forwarded_proto $vps_hub_forwarded_proto {
         default $http_x_forwarded_proto;
         "" $scheme;
@@ -200,6 +205,34 @@ in {
           extraConfig = ''
             default_type application/json;
             add_header Cache-Control "no-store" always;
+          '';
+        };
+        "= /roblox-review" = { return = "308 /roblox-review/"; extraConfig = "absolute_redirect off;"; };
+        "^~ /roblox-review/" = {
+          # The owner starts this listener on the main PC. Its address is on the tailnet.
+          proxyPass = "http://100.96.180.98:18765";
+          extraConfig = ''
+            if ($roblox_review_owner = 0) { return 403; }
+            set $roblox_review_auth "";
+            include /var/lib/roblox-review-hub/[u]pstream.auth;
+            proxy_set_header Authorization $roblox_review_auth;
+            proxy_set_header Host $host;
+            proxy_set_header Accept-Encoding "";
+            proxy_set_header Cookie "";
+            proxy_connect_timeout 1s;
+            proxy_read_timeout 60s;
+            proxy_next_upstream off;
+            client_max_body_size 18m;
+            proxy_intercept_errors on;
+            error_page 502 504 =503 /_roblox_review_offline;
+          '';
+        };
+        "= /_roblox_review_offline" = {
+          extraConfig = ''
+            internal;
+            default_type text/html;
+            add_header Cache-Control "no-store" always;
+            return 503 '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Roblox Review offline</title><style>:root{color-scheme:light dark;font:100%/1.5 system-ui}main{max-width:32rem;margin:12vh auto;padding:1rem}h1{font-size:1.45rem}a{color:inherit}</style><main><h1>Roblox Review is offline</h1><p>On the main PC, run <code>roblox-review-share on</code>, then refresh this page.</p><a href="/">VPS Hub</a></main></html>';
           '';
         };
         "= /roblox-opportunities" = { return = "308 /roblox-opportunities/"; extraConfig = "absolute_redirect off;"; };

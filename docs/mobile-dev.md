@@ -135,6 +135,12 @@ builds with `SITE_BASE=/thesis/` and uses Node.js 22 and locked npm dependencies
 
 The shared `c`, `cmdc`, `sharecode`, `sharetree`, and history helpers use the Wayland clipboard locally. In a remote tmux session they update both tmux's paste buffer and the client clipboard through OSC52; OSC52 client support depends on the phone's SSH app. Consequently, remote `p` and `v` print tmux's buffer rather than attempting to read the phone OS clipboard. Outside Wayland and remote tmux, copying still emits OSC52, while paste reports that the environment is unsupported.
 
+### On-demand Roblox Review
+
+The hub always lists Roblox Review at [the review board](https://mobile-dev.tail55f864.ts.net/roblox-review/). The desktop command `roblox-review-share on` starts the private listener on the main PC. Use `roblox-review-share off` to take it offline and `roblox-review-share status` to check it. The hub's health check is `/roblox-review/healthz`. When the PC or sharing is off, the route returns HTTP 503 with instructions for starting it.
+
+The VPS forwards only this path over Tailscale to the main PC on port 18765. Nginx accepts the owner's Tailscale Serve identity and supplies the upstream credential from `/var/lib/roblox-review-hub`. Provision both hosts from the main PC with `python3 website/deploy/provision_hub.py` in the Roblox games checkout. Credentials remain outside Git and the Nix store.
+
 ## Git On VPS
 
 Set the Git identity once:
