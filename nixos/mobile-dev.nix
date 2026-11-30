@@ -200,6 +200,16 @@ in {
             add_header Cache-Control "no-store" always;
           '';
         };
+        "= /api/hub-preferences" = {
+          proxyPass = "http://unix:/run/vps-hub-preferences/api.sock";
+          extraConfig = ''
+            proxy_set_header X-Hub-Identity $http_tailscale_user_login;
+            proxy_set_header Host $host;
+            proxy_set_header Cookie "";
+            proxy_set_header Authorization "";
+            client_max_body_size 16k;
+          '';
+        };
         "= /healthz" = {
           return = "200 '{\"status\":\"ok\"}'";
           extraConfig = ''
@@ -415,6 +425,26 @@ in {
           tryFiles = "$uri $uri/ =404";
         };
       };
+    };
+  };
+
+  systemd.services.vps-hub-preferences = {
+    description = "Private cross-device VPS Hub app preferences";
+    wantedBy = ["multi-user.target"];
+    before = ["nginx.service"];
+    serviceConfig = {
+      ExecStart = "${pkgs.python3}/bin/python3 -B ${vpsHub}/lib/vps-hub/preferences.py --manifest ${vpsHub}/share/vps-hub/apps.json --database /var/lib/vps-hub-preferences/layouts.sqlite3 --socket /run/vps-hub-preferences/api.sock";
+      DynamicUser = true;
+      Group = "nginx";
+      StateDirectory = "vps-hub-preferences";
+      StateDirectoryMode = "0700";
+      RuntimeDirectory = "vps-hub-preferences";
+      RuntimeDirectoryMode = "0750";
+      UMask = "0077";
+      Restart = "on-failure";
+      NoNewPrivileges = true;
+      ProtectHome = true;
+      RestrictAddressFamilies = ["AF_UNIX"];
     };
   };
 

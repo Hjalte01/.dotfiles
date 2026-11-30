@@ -13,12 +13,12 @@
       "kind": "nixos",
       "branch": "main",
       "pin": "pkgs/vps-hub.nix",
-      "services": [],
+      "services": ["vps-hub-preferences.service"],
       "health_urls": [
         "http://127.0.0.1:8080/"
       ],
       "refresh": "Update the pinned source commit, then run nxb. NixOS reloads/restarts affected services automatically.",
-      "note": "Static files served by nginx; no dedicated app service.",
+      "note": "Nginx serves the hub and proxies its private cross-device preferences service.",
       "version_id": "home"
     },
     {
