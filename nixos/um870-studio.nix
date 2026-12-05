@@ -77,6 +77,7 @@ in {
   '';
 
   environment.etc."studio-review.hypr.conf".text = ''
+    env = PATH,/run/current-system/sw/bin:/etc/profiles/per-user/hjalte/bin
     monitor = , preferred, auto, 1
     monitor = idle, 1920x1080@60, 1600x0, 1
     workspace = name:10, monitor:idle, default:true, persistent:true
