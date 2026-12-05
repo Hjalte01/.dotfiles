@@ -61,6 +61,13 @@ in {
   services.pipewire = {
     enable = true;
     pulse.enable = true;
+    extraConfig.pipewire-pulse."90-um870-headless-audio"."pulse.cmd" = [
+      {
+        cmd = "load-module";
+        args = "module-null-sink sink_name=um870_headless_default sink_properties=device.description=UM870_Headless_Audio";
+        flags = [ ];
+      }
+    ];
   };
   environment.systemPackages = [ vinegar ] ++ (with pkgs; [ blender firefox foot gamescope grim reviewHyprland pulseaudio vulkan-tools xauth xdotool ]);
 
