@@ -65,7 +65,7 @@ function brc. {
   source "$HOME/.bash_common.sh"
 
   case "${DOTFILES_FLAKE_TARGET:-}" in
-    mobile-dev)
+    mobile-dev|um870)
       if [ -f "$HOME/.bash_mobile_dev.sh" ]; then
         # shellcheck source=/dev/null
         source "$HOME/.bash_mobile_dev.sh"

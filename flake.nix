@@ -11,6 +11,8 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    nixpkgs-um870-kernel.url = "github:NixOS/nixpkgs/c555305170f8bdcc9d420912c04cdf3d6d61d08c";
+
     disko = {
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -70,6 +72,28 @@
             home-manager.sharedModules = [handy.homeManagerModules.default];
             # REPLACE "yourusername" with your actual linux username!
             home-manager.users.hjalte = import ./home-manager/home.nix;
+          }
+        ];
+      };
+
+      um870 = nixpkgs.lib.nixosSystem {
+        system = "x86_64-linux";
+        specialArgs = {
+          isVpsGuest = false;
+          um870KernelPkgs = import inputs.nixpkgs-um870-kernel { system = "x86_64-linux"; };
+          handyPackage = handy.packages.x86_64-linux.default;
+        };
+        modules = [
+          commonNixosModule
+          disko.nixosModules.disko
+          ./nixos/mobile-dev.nix
+          ./nixos/um870.nix
+          { system.configurationRevision = self.rev or "dirty"; }
+          home-manager.nixosModules.home-manager
+          {
+            home-manager.useGlobalPkgs = true;
+            home-manager.useUserPackages = true;
+            home-manager.users.hjalte = import ./home-manager/mobile-dev.nix;
           }
         ];
       };

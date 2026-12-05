@@ -3,6 +3,7 @@
   lib,
   modulesPath,
   pkgs,
+  isVpsGuest ? true,
   ...
 }: let
   codex = pkgs.callPackage ../pkgs/codex-cli.nix {};
@@ -68,8 +69,7 @@
       cookbook = cookbook;
     }) // { system = { number = 0; revision = config.system.configurationRevision; }; }));
 in {
-  imports = [
-    "${modulesPath}/profiles/qemu-guest.nix"
+  imports = lib.optional isVpsGuest "${modulesPath}/profiles/qemu-guest.nix" ++ [
     ./obsidian-webdav.nix
     ./manga-shelf.nix
     ./roblox-design-dashboard.nix
@@ -86,20 +86,20 @@ in {
   };
   nixpkgs.config.allowUnfree = true;
 
-  networking.hostName = "mobile-dev";
+  networking.hostName = lib.mkDefault "mobile-dev";
   networking.useDHCP = lib.mkDefault true;
 
   time.timeZone = "Europe/Copenhagen";
   i18n.defaultLocale = "en_DK.UTF-8";
 
-  boot.loader.grub = {
+  boot.loader.grub = lib.mkIf isVpsGuest {
     enable = true;
     efiSupport = true;
     efiInstallAsRemovable = true;
     device = "nodev";
   };
 
-  disko.devices = {
+  disko.devices = lib.mkIf isVpsGuest {
     disk.main = {
       type = "disk";
       # Hetzner Cloud usually exposes the boot disk as /dev/sda.
@@ -219,8 +219,7 @@ in {
         };
         "= /roblox-review" = { return = "308 /roblox-review/"; extraConfig = "absolute_redirect off;"; };
         "^~ /roblox-review/" = {
-          # The owner starts this listener on the main PC. Its address is on the tailnet.
-          proxyPass = "http://100.96.180.98:18765";
+          proxyPass = if isVpsGuest then "http://100.96.180.98:18765" else "http://127.0.0.1:18765";
           extraConfig = ''
             if ($roblox_review_owner = 0) { return 403; }
             set $roblox_review_auth "";
@@ -242,7 +241,7 @@ in {
             internal;
             default_type text/html;
             add_header Cache-Control "no-store" always;
-            return 503 '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Roblox Review offline</title><style>:root{color-scheme:light dark;font:100%/1.5 system-ui}main{max-width:32rem;margin:12vh auto;padding:1rem}h1{font-size:1.45rem}a{color:inherit}</style><main><h1>Roblox Review is offline</h1><p>On the main PC, run <code>roblox-review-share on</code>, then refresh this page.</p><a href="/">VPS Hub</a></main></html>';
+            return 503 '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Roblox Review offline</title><style>:root{color-scheme:light dark;font:100%/1.5 system-ui}main{max-width:32rem;margin:12vh auto;padding:1rem}h1{font-size:1.45rem}a{color:inherit}</style><main><h1>Roblox Review is offline</h1>${if isVpsGuest then "<p>On the main PC, run <code>roblox-review-share on</code>, then refresh this page.</p>" else "<p>The Review service is unavailable. Try again shortly.</p>"}<a href="/">VPS Hub</a></main></html>';
           '';
         };
         "= /roblox-opportunities" = { return = "308 /roblox-opportunities/"; extraConfig = "absolute_redirect off;"; };

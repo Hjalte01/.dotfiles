@@ -18,13 +18,15 @@
   flakeTarget =
     if hostName == "mobile-dev"
     then "mobile-dev"
+    else if hostName == "um870" then "um870"
     else "nixos";
   nixosConfig =
     if hostName == "mobile-dev"
     then "nixos/mobile-dev.nix"
+    else if hostName == "um870" then "nixos/um870.nix"
     else "nixos/configuration.nix";
   homeManagerConfig =
-    if hostName == "mobile-dev"
+    if builtins.elem hostName ["mobile-dev" "um870"]
     then "home-manager/mobile-dev.nix"
     else "home-manager/home.nix";
   hostContext =
@@ -36,6 +38,13 @@
       - Its NixOS configuration is `nixos/mobile-dev.nix` and its flake target is `mobile-dev`.
       - Keep VPS-specific system and Home Manager changes in the mobile-dev modules.
       - After completing and verifying a task in any Git repository on this VPS, commit its owned changes and push the current branch to its configured upstream automatically. When Codex Queue owns the run, leave pull/commit/push to its Git lifecycle. Preserve partial or unrelated edits and report blocked synchronization instead of forcing it.
+    ''
+    else if hostName == "um870" then ''
+      ## This Host
+
+      - This machine is the Minisforum UM870 server. Its NixOS configuration is `nixos/um870.nix` and its flake target is `um870`.
+      - Keep shared server services in `nixos/mobile-dev.nix` and hardware-specific settings in `nixos/um870.nix`.
+      - When Codex Queue owns the run, let it handle Git synchronization.
     ''
     else ''
       ## This Host
