@@ -1,6 +1,7 @@
-{ pkgs, ... }:
+{ pkgs, um870KernelPkgs, ... }:
 
 let
+  vinegar = um870KernelPkgs.vinegar;
   # Aquamarine 0.11 requests xdg-shell v6 even from a host advertising v5.
   reviewHyprland = pkgs.hyprland.override {
     aquamarine = pkgs.aquamarine.overrideAttrs (old: {
@@ -23,7 +24,7 @@ let
     mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
     ${pkgs.xdg-utils}/bin/xdg-mime default firefox.desktop x-scheme-handler/http x-scheme-handler/https
     ${pkgs.xdg-utils}/bin/xdg-mime default org.vinegarhq.Vinegar.desktop x-scheme-handler/roblox-studio-auth x-scheme-handler/roblox-studio
-    exec ${pkgs.util-linux}/bin/flock -n --close "$profile/studio.lock" ${pkgs.vinegar}/bin/vinegar
+    exec ${pkgs.util-linux}/bin/flock -n --close "$profile/studio.lock" ${vinegar}/bin/vinegar
   '';
   launchReviewDesktop = pkgs.writeShellScript "launch-review-desktop" ''
     set -eu
@@ -61,7 +62,7 @@ in {
     enable = true;
     pulse.enable = true;
   };
-  environment.systemPackages = with pkgs; [ blender firefox foot gamescope grim reviewHyprland pulseaudio vinegar vulkan-tools xauth xdotool ];
+  environment.systemPackages = [ vinegar ] ++ (with pkgs; [ blender firefox foot gamescope grim reviewHyprland pulseaudio vulkan-tools xauth xdotool ]);
 
   environment.etc."studio-desktop.sway".text = ''
     xwayland enable
@@ -88,8 +89,10 @@ in {
 
   systemd.user.services.studio-desktop = {
     description = "On-demand private desktop for Roblox Studio";
-    path = with pkgs; [ bash blender firefox foot gamescope reviewHyprland pulseaudio util-linux vinegar xauth xdg-utils xdotool ];
+    path = [ vinegar ] ++ (with pkgs; [ bash blender firefox foot gamescope reviewHyprland pulseaudio util-linux xauth xdg-utils xdotool ]);
     environment = {
+      BROWSER = "${pkgs.firefox}/bin/firefox";
+      XDG_CURRENT_DESKTOP = "sway";
       WLR_BACKENDS = "headless";
       WLR_RENDER_DRM_DEVICE = "/dev/dri/renderD128";
       XDG_DATA_DIRS = "/run/current-system/sw/share:/etc/profiles/per-user/hjalte/share";

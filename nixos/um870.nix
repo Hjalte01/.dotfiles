@@ -34,7 +34,7 @@ let
     description = "On-demand Roblox Review prompt worker";
     after = [ "roblox-review-coordinator.service" "user@1000.service" ];
     wants = [ "roblox-review-coordinator.service" "user@1000.service" ];
-    path = [ codex ] ++ (with pkgs; [ bash blender ffmpeg gamescope gcc git hyprland nix openssh pulseaudio util-linux vinegar xauth xdotool ]);
+    path = [ codex um870KernelPkgs.vinegar ] ++ (with pkgs; [ bash blender ffmpeg gamescope gcc git hyprland nix openssh pulseaudio util-linux xauth xdotool ]);
     environment = {
       HOME = home;
       XDG_RUNTIME_DIR = "/run/user/1000";
