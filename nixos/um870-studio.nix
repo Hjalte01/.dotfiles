@@ -23,7 +23,7 @@ let
     mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
     ${pkgs.xdg-utils}/bin/xdg-mime default firefox.desktop x-scheme-handler/http x-scheme-handler/https
     ${pkgs.xdg-utils}/bin/xdg-mime default org.vinegarhq.Vinegar.desktop x-scheme-handler/roblox-studio-auth x-scheme-handler/roblox-studio
-    exec ${pkgs.util-linux}/bin/flock -n -F "$profile/studio.lock" ${pkgs.vinegar}/bin/vinegar
+    exec ${pkgs.util-linux}/bin/flock -n --close "$profile/studio.lock" ${pkgs.vinegar}/bin/vinegar
   '';
   launchReviewDesktop = pkgs.writeShellScript "launch-review-desktop" ''
     set -eu
