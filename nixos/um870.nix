@@ -5,6 +5,22 @@ let
   reviewRepo = "${home}/Documents/other/side_projects/roblox_gamemodes";
   reviewState = "${home}/.local/state/roblox-design-dashboard";
   codex = pkgs.callPackage ../pkgs/codex-cli.nix {};
+  reviewDesktop = pkgs.writeShellScript "run-roblox-review-worker" ''
+    set -eu
+    ${pkgs.systemd}/bin/systemctl --user start studio-desktop.service
+    session="$XDG_RUNTIME_DIR/studio-desktop/review-session"
+    for i in {1..30}; do
+      test -s "$session" && break
+      sleep 1
+    done
+    mapfile -t desktop < "$session"
+    export HYPRLAND_INSTANCE_SIGNATURE="''${desktop[0]}"
+    export WAYLAND_DISPLAY="''${desktop[1]}"
+    export DISPLAY="''${desktop[2]}"
+    ${pkgs.hyprland}/bin/hyprctl -j monitors > /dev/null
+    exec ${pkgs.python3}/bin/python3 -B ${reviewRepo}/website/review_worker.py \
+      --repo ${reviewRepo} --state ${reviewState} --run "$@"
+  '';
   dictation = pkgs.callPackage ../pkgs/dictation.nix {};
   dictationLive = pkgs.callPackage ../pkgs/dictation-live.nix {
     inherit dictation;
@@ -12,6 +28,26 @@ let
     model = pkgs.fetchurl {
       url = "https://huggingface.co/handy-computer/parakeet-ultra-gguf/resolve/39eeb55181f0d354fd934f06e92fd8d5037fed8e/parakeet-ultra-Q8_0.gguf";
       hash = "sha256-AHpZdh6SWHefGJ3zlrUNErg7tbeeZt9LlVwjDS8qClk=";
+    };
+  };
+  reviewWorker = {
+    description = "On-demand Roblox Review prompt worker";
+    after = [ "roblox-review-coordinator.service" "user@1000.service" ];
+    wants = [ "roblox-review-coordinator.service" "user@1000.service" ];
+    path = [ codex ] ++ (with pkgs; [ bash blender ffmpeg gamescope gcc git hyprland nix openssh pulseaudio util-linux vinegar xauth xdotool ]);
+    environment = {
+      HOME = home;
+      XDG_RUNTIME_DIR = "/run/user/1000";
+      DBUS_SESSION_BUS_ADDRESS = "unix:path=/run/user/1000/bus";
+      XDG_DATA_DIRS = "/run/current-system/sw/share";
+    };
+    serviceConfig = {
+      User = owner;
+      Group = "users";
+      WorkingDirectory = reviewRepo;
+      ExecStartPre = "${codex}/bin/codex app-server daemon start";
+      ExecStart = "${reviewDesktop}";
+      UMask = "0077";
     };
   };
   reviewService = port: extraArgs: {
@@ -35,6 +71,8 @@ let
     };
   };
 in {
+  imports = [ ./um870-studio.nix ];
+
   boot = {
     kernelPackages = um870KernelPkgs.linuxPackages_latest;
     initrd.availableKernelModules = [ "nvme" "xhci_pci" "uas" "usb_storage" ];
@@ -69,24 +107,12 @@ in {
   systemd.services.roblox-review-coordinator = reviewService 18766 [] // {
     description = "Roblox Review coordinator on the UM870";
   };
-  systemd.services.roblox-review-worker = {
-    description = "On-demand Roblox Review prompt worker";
-    after = [ "roblox-review-coordinator.service" ];
-    wants = [ "roblox-review-coordinator.service" ];
-    path = [ codex pkgs.git pkgs.nix pkgs.ffmpeg pkgs.openssh ];
-    environment.HOME = home;
-    serviceConfig = {
-      User = owner;
-      Group = "users";
-      WorkingDirectory = reviewRepo;
-      ExecStartPre = "${codex}/bin/codex app-server daemon start";
-      ExecStart = lib.escapeShellArgs [
-        "${pkgs.python3}/bin/python3" "-B" "${reviewRepo}/website/review_worker.py"
-        "--repo" reviewRepo "--state" reviewState "--run"
-      ];
-      UMask = "0077";
-    };
+  systemd.services.roblox-review-worker = reviewWorker;
+  systemd.services."roblox-review-run@" = lib.recursiveUpdate reviewWorker {
+    description = "Run one Roblox Review job on the UM870";
+    serviceConfig.ExecStart = "${reviewDesktop} --once --job-id %i";
   };
+
   systemd.services.roblox-review-share = lib.recursiveUpdate (reviewService 18765 [ "--review-only" ]) {
     description = "Authenticated Roblox Review listener for the private Hub";
     after = [ "network.target" "roblox-review-coordinator.service" ];
