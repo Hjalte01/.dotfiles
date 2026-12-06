@@ -113,6 +113,27 @@ in {
     serviceConfig.ExecStart = "${reviewDesktop} --once --job-id %i";
   };
 
+  systemd.services.roblox-review-monitor = lib.recursiveUpdate reviewWorker {
+    description = "Run the enabled Roblox Review queue monitor on the UM870";
+    serviceConfig = {
+      ExecCondition = lib.escapeShellArgs [
+        "${pkgs.util-linux}/bin/flock" "-n" "${reviewState}/review/worker.lock"
+        "${pkgs.python3}/bin/python3" "-B" "${reviewRepo}/website/review_worker.py"
+        "--repo" reviewRepo "--state" reviewState "--monitor-enabled"
+      ];
+      ExecStart = "${reviewDesktop} --monitor";
+    };
+  };
+  systemd.timers.roblox-review-monitor = {
+    description = "Start the Roblox Review monitor when requested from the board";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "15s";
+      OnCalendar = "*-*-* *:*:00,30";
+      AccuracySec = "1s";
+    };
+  };
+
   systemd.services.roblox-review-share = lib.recursiveUpdate (reviewService 18765 [ "--review-only" ]) {
     description = "Authenticated Roblox Review listener for the private Hub";
     after = [ "network.target" "roblox-review-coordinator.service" ];
