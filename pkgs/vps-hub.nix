@@ -6,7 +6,7 @@ stdenvNoCC.mkDerivation {
   # Keep deployment source tied to a reviewed commit, never a dirty worktree.
   src = builtins.fetchGit {
     url = "file:///home/hjalte/documents/vps-hub";
-    rev = "3b08d551fc37e43c7c1c3620411cab5524d0fb4c";
+    rev = "b3a1b33552884316f87441a8a1fe4790b51ecef3";
   };
 
   nativeBuildInputs = [zip];
