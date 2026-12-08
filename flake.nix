@@ -11,6 +11,9 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Keep media security updates independent of the host and kernel pins.
+    nixpkgs-um870-media.url = "github:NixOS/nixpkgs/nixos-26.05";
+
     nixpkgs-um870-kernel.url = "github:NixOS/nixpkgs/c555305170f8bdcc9d420912c04cdf3d6d61d08c";
 
     disko = {
@@ -80,6 +83,7 @@
         system = "x86_64-linux";
         specialArgs = {
           isVpsGuest = false;
+          um870MediaPkgs = import inputs.nixpkgs-um870-media { system = "x86_64-linux"; };
           um870KernelPkgs = import inputs.nixpkgs-um870-kernel { system = "x86_64-linux"; };
           handyPackage = handy.packages.x86_64-linux.default;
         };

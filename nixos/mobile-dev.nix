@@ -13,7 +13,20 @@
   cookbook = pkgs.callPackage ../pkgs/cookbook.nix {};
   aiConcepts = pkgs.callPackage ../pkgs/ai-concepts.nix {};
   atdlLearning = pkgs.callPackage ../pkgs/atdl-learning.nix {};
-  vpsHub = pkgs.callPackage ../pkgs/vps-hub.nix {};
+  vpsHub = pkgs.callPackage ../pkgs/vps-hub.nix {
+    mediaPage = if isVpsGuest then null else ../pkgs/vps-hub-media.html;
+    extraApps = lib.optionals (!isVpsGuest) [
+      {
+        id = "media";
+        title = "Media";
+        description = "Open Youtarr, Jellyfin, Radarr, qBittorrent, and Prowlarr.";
+        icon = "/youtarr/icon.png";
+        route = "/media/";
+        health = "/media/";
+        host = "LPS";
+      }
+    ];
+  };
   robloxDesignDashboard = pkgs.callPackage ../pkgs/roblox-design-dashboard.nix {};
   robloxAssetStudio = pkgs.callPackage ../pkgs/roblox-asset-studio.nix {};
   # Use the upstream security release until the pinned nixpkgs catches up.

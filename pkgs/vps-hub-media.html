@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020">
+  <meta name="color-scheme" content="dark">
+  <title>Media · VPS Hub</title>
+  <link rel="icon" href="/youtarr/icon.png">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    main { max-width: 39rem; }
+    header { align-items: baseline; flex-wrap: wrap; justify-content: space-between; }
+    .back { color: #a9c7ec; text-underline-offset: .2em; }
+    .media-apps { display: grid; gap: .45rem; padding: 0; margin: 0 0 1.4rem; list-style: none; }
+    .media-apps .app-entry { display: block; }
+    .media-apps .app-card { display: grid; gap: .16rem; padding: .65rem .85rem; }
+    .app-description { color: #aab9ce; font-size: .88rem; line-height: 1.4; }
+    h2 { font-size: 1rem; margin: 0 0 .45rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Media</h1>
+      <a class="back" href="/">VPS Hub</a>
+    </header>
+    <section aria-labelledby="library-title">
+      <h2 id="library-title">Your library</h2>
+      <ul class="media-apps">
+        <li class="app-entry"><a class="app-card" href="https://mobile-dev.tail55f864.ts.net:9443/videos/find">
+          <strong>Youtarr</strong><span class="app-description">Search YouTube and save videos or MP3s.</span>
+        </a></li>
+        <li class="app-entry"><a class="app-card" href="https://mobile-dev.tail55f864.ts.net:8443/">
+          <strong>Jellyfin</strong><span class="app-description">Watch your videos and listen to your music.</span>
+        </a></li>
+      </ul>
+    </section>
+    <section aria-labelledby="torrents-title">
+      <h2 id="torrents-title">Torrents</h2>
+      <ul class="media-apps">
+        <li class="app-entry"><a class="app-card" href="https://mobile-dev.tail55f864.ts.net:9443/radarr/">
+          <strong>Radarr</strong><span class="app-description">Find movies and import finished downloads.</span>
+        </a></li>
+        <li class="app-entry"><a class="app-card" href="https://mobile-dev.tail55f864.ts.net:9443/torrents/">
+          <strong>qBittorrent</strong><span class="app-description">Add magnet links and check download progress.</span>
+        </a></li>
+        <li class="app-entry"><a class="app-card" href="https://mobile-dev.tail55f864.ts.net:9443/prowlarr/">
+          <strong>Prowlarr</strong><span class="app-description">Manage the sources Radarr searches.</span>
+        </a></li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

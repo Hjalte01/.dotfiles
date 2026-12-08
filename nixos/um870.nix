@@ -1,4 +1,4 @@
-{ pkgs, lib, um870KernelPkgs, handyPackage, ... }:
+{ config, pkgs, lib, um870KernelPkgs, um870MediaPkgs, handyPackage, ... }:
 let
   owner = "hjalte";
   home = "/home/${owner}";
@@ -71,7 +71,7 @@ let
     };
   };
 in {
-  imports = [ ./um870-studio.nix ];
+  imports = [ ./um870-studio.nix ./um870-roblox.nix ./um870-youtarr.nix ./um870-torrents.nix ];
 
   boot = {
     kernelPackages = um870KernelPkgs.linuxPackages_latest;
@@ -96,6 +96,91 @@ in {
   };
   services.openssh.settings.PermitRootLogin = lib.mkForce "no";
   environment.systemPackages = [ pkgs.pciutils pkgs.rsync ];
+
+  services.jellyfin = {
+    enable = true;
+    package = um870MediaPkgs.jellyfin;
+    transcoding.enableHardwareEncoding = true;
+    openFirewall = false;
+    hardwareAcceleration = {
+      enable = true;
+      type = "vaapi";
+      device = "/dev/dri/renderD128";
+    };
+  };
+  systemd.services.jellyfin = {
+    environment.LIBVA_DRIVER_NAME = "radeonsi";
+    preStart = lib.mkAfter ''
+      if [ ! -e "${config.services.jellyfin.configDir}/network.xml" ]; then
+        install -m 0600 ${pkgs.writeText "jellyfin-network.xml" ''
+          <NetworkConfiguration>
+            <LocalNetworkAddresses><string>127.0.0.1</string></LocalNetworkAddresses>
+            <KnownProxies><string>127.0.0.1</string></KnownProxies>
+            <EnableIPv4>true</EnableIPv4>
+            <EnableIPv6>false</EnableIPv6>
+            <AutoDiscovery>false</AutoDiscovery>
+            <EnableUPnP>false</EnableUPnP>
+          </NetworkConfiguration>
+        ''} "${config.services.jellyfin.configDir}/network.xml"
+      fi
+    '';
+    serviceConfig.SupplementaryGroups = [ "render" ];
+  };
+  hardware.graphics.enable = true;
+
+  systemd.services.tailscale-serve-jellyfin = {
+    description = "Serve Jellyfin over tailnet HTTPS";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "tailscaled.service" "jellyfin.service" ];
+    wants = [ "tailscaled.service" "jellyfin.service" ];
+    unitConfig.ConditionPathExists = "${config.services.jellyfin.dataDir}/.setup-complete";
+    path = [ config.services.tailscale.package ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      TimeoutStartSec = "20s";
+      Restart = "on-failure";
+      RestartSec = "15s";
+    };
+    script = ''
+      tailscale serve --bg --yes --https=8443 http://127.0.0.1:8096
+    '';
+    preStop = ''
+      tailscale serve --https=8443 off
+    '';
+  };
+
+  systemd.tmpfiles.rules = [
+    "d /srv/media 2750 hjalte jellyfin -"
+    "d /srv/media/movies 2750 hjalte jellyfin -"
+    "d /srv/media/lectures 2750 hjalte jellyfin -"
+    "d /srv/media/music 2750 hjalte jellyfin -"
+    "d /srv/media/podcasts 2750 hjalte jellyfin -"
+  ];
+  services.samba = {
+    enable = true;
+    openFirewall = false;
+    nmbd.enable = false;
+    settings = {
+      global = {
+        "disable netbios" = "yes";
+        "smb ports" = "445";
+        "hosts allow" = "127.0.0.1 ::1 100.64.0.0/10 fd7a:115c:a1e0::/48";
+      };
+      Media = {
+        path = "/srv/media";
+        "valid users" = "hjalte";
+        "guest ok" = "no";
+        "read only" = "no";
+        "force group" = "jellyfin";
+        "create mask" = "0640";
+        "force create mode" = "0640";
+        "directory mask" = "0750";
+        "force directory mode" = "0750";
+      };
+    };
+  };
+
   # The old VPS owns scheduled work until its final data snapshot is installed.
   systemd.services.codex-queue.unitConfig.ConditionPathExists = "/var/lib/um870-migration/ready";
   systemd.services.codex-queue-deploy.unitConfig.ConditionPathExists = "/var/lib/um870-migration/ready";

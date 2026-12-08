@@ -201,6 +201,22 @@
         "type": "github"
       }
     },
+    "nixpkgs-um870-media": {
+      "locked": {
+        "lastModified": 1796497007,
+        "narHash": "sha256-OLXAYm7X3o5DT6GcQrD/RzZ5EzR1gPrAja/KVTvVoYI=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "3c1b4aef12b6d7161428c0a4caf721a9ebc69277",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-26.05",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "nixpkgs_2": {
       "locked": {
         "lastModified": 1778869304,
@@ -225,7 +241,8 @@
         "handy": "handy",
         "home-manager": "home-manager",
         "nixpkgs": "nixpkgs_2",
-        "nixpkgs-um870-kernel": "nixpkgs-um870-kernel"
+        "nixpkgs-um870-kernel": "nixpkgs-um870-kernel",
+        "nixpkgs-um870-media": "nixpkgs-um870-media"
       }
     },
     "systems": {
