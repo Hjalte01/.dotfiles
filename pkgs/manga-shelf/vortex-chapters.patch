@@ -1,0 +1,95 @@
+--- a/manga/sources.py
++++ b/manga/sources.py
+@@ -330,12 +330,92 @@
+     return image
+ 
+ 
++def vortex_chapters(document, series):
++    # Show All reveals the server's full initialChapters array; the HTML links
++    # only cover the newest 25 chapters and the Start Reading shortcut.
++    start = re.search(r'\binitialChapters:(?:\$R\[[0-9]+\]=)?\[', document)
++    if not start:
++        return None
++    tokens = re.compile(r'"(?:\\.|[^"\\])*"|\$R\[[0-9]+\]=|[\[\]]', re.S)
++    depth = 1
++    end = None
++    for token in tokens.finditer(document, start.end()):
++        if token[0] == "[":
++            depth += 1
++        elif token[0] == "]":
++            depth -= 1
++            if depth == 0:
++                end = token.end()
++                break
++    message = "Vortex did not return a usable complete chapter list."
++    if end is None:
++        raise SourceError(message)
++    total = re.match(r'\s*,\s*totalChapterCount:\s*([0-9]+)\b', document[end:])
++    if not total or not 0 < int(total[1]) <= 10_000:
++        raise SourceError(message)
++
++    def json_token(match):
++        token = match[0]
++        if token.startswith('"'):
++            # Convert JS hex escapes without changing escaped backslashes.
++            return re.sub(r'\\(?:x([0-9a-fA-F]{2})|.)',
++                          lambda escape: "\\u00" + escape[1] if escape[1] else escape[0], token)
++        if token.startswith("$R["):
++            return ""
++        if token.endswith(":"):
++            return json.dumps(token[:-1]) + ":"
++        return "true" if token == "!0" else "false"
++
++    serialized = document[start.end() - 1:end]
++    # Treat strings as whole tokens so chapter titles cannot supply fields or
++    # executable expressions. Unsupported serialization remains invalid JSON.
++    serialized = re.sub(r'"(?:\\.|[^"\\])*"|\$R\[[0-9]+\]=|[A-Za-z_$][\w$]*:|!0|!1',
++                        json_token, serialized)
++
++    def json_object(pairs):
++        result = dict(pairs)
++        if len(result) != len(pairs):
++            raise ValueError
++        return result
++
++    try:
++        rows = json.loads(serialized, parse_int=str, parse_float=str, object_pairs_hook=json_object)
++        if not isinstance(rows, list) or len(rows) != int(total[1]):
++            raise ValueError
++        chapters, locked = {}, set()
++        for row in rows:
++            if not isinstance(row, dict) or not isinstance(row.get("slug"), str):
++                raise ValueError
++            chapter = number(row.get("number"))
++            link = reader_link(series + "/" + row["slug"])
++            flags = [row.get(flag, False) for flag in ("isLocked", "isPermanentlyLocked", "isShortLinkLocked")]
++            if (not link or link.series != series or link.chapter != chapter
++                    or "isLocked" not in row or any(type(flag) is not bool for flag in flags)):
++                raise ValueError
++            title = row.get("title")
++            if title is None:
++                title = ""
++            if not isinstance(title, str) or chapter in chapters:
++                raise ValueError
++            chapters[chapter] = [chapter, link.chapter_url, title[:240]]
++            if any(flags):
++                locked.add(chapter)
++        return chapters, locked
++    except (ValueError, TypeError, RecursionError):
++        raise SourceError(message) from None
++
++
+ def reader_catalog(entry):
+     provider = entry["provider"]
+     series, document = reader_page(entry)
+     heading = re.search(r"<h1\b[^>]*>(.*?)</h1>", document, re.I | re.S)
+     title = plain(heading[1]) if heading else (meta(document, "og:title").split(" | ")[0])
+     image = reader_cover_url(provider, document)
++    if provider == "vortex":
++        complete = vortex_chapters(document, series)
++        if complete is not None:
++            chapters, locked = complete
++            return Catalog(title, list(chapters.values()), image, tuple(sorted(locked)))
+     chapters = {}
+     locked = set()
+     anchors = list(re.finditer(r'<a\b[^>]*\bhref=["\']([^"\']+)["\'][^>]*>', document, re.I))

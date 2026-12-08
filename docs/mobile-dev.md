@@ -129,6 +129,15 @@ dependencies change), run a full flake build, and use `nxb`.
 The hub repository documents the coordinated manifest, package/service, proxy,
 and health-route steps for adding, disabling, or removing a hosted site.
 
+Manga Shelf is at `https://mobile-dev.tail55f864.ts.net/manga/`. Its Vortex
+catalog fix is applied by `pkgs/manga-shelf/vortex-chapters.patch` in the hub
+package so it ships with this repository's queued deployment. Vortex's visible
+HTML initially contains only its newest 25 chapters and a chapter 1 shortcut;
+the tracker reads the full embedded chapter list, including lock status.
+Incomplete or malformed embedded lists preserve the last successful catalog
+and report a refresh error. Package checks cover the chapter gap and the
+existing Manga Shelf backend. No dependency hash or lockfile update is needed.
+
 Thesis content updates need only a new committed revision in
 `pkgs/thesis-learning.nix` and `nxb`; its hub card stays the same. The package
 builds with `SITE_BASE=/thesis/` and uses Node.js 22 and locked npm dependencies.

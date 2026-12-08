@@ -1,4 +1,4 @@
-{stdenvNoCC, zip, lib, jq, extraApps ? [], mediaPage ? null}:
+{stdenvNoCC, zip, lib, jq, python3, extraApps ? [], mediaPage ? null}:
 stdenvNoCC.mkDerivation {
   pname = "vps-hub";
   version = "0.1.0";
@@ -9,7 +9,17 @@ stdenvNoCC.mkDerivation {
     rev = "2ea207dd8c52b0605069a40dd96d281b0c128928";
   };
 
+  # Vortex embeds the full catalog separately from its newest 25 visible links.
+  patches = [ ./manga-shelf/vortex-chapters.patch ];
   nativeBuildInputs = [zip] ++ lib.optional (extraApps != []) jq;
+  nativeCheckInputs = [ (python3.withPackages (ps: [ ps.pillow ])) ];
+  doCheck = true;
+  checkPhase = ''
+    runHook preCheck
+    python3 -B -m unittest discover -s test -p 'test_manga.py'
+    PYTHONPATH=manga python3 -B ${./manga-shelf/test_vortex.py}
+    runHook postCheck
+  '';
 
   installPhase = ''
     runHook preInstall
