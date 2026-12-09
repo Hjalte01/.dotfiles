@@ -4,7 +4,7 @@ buildNpmPackage {
   version = "1.0.0";
   src = builtins.fetchGit {
     url = "file:///home/hjalte/documents/hjaltes-cookbook";
-    rev = "05547e128574c878fb0f157a3322f1b88e3cb413";
+    rev = "d03bae8ce836e519f5b6e2e44ef4daa5d75b0c42";
   };
   npmDepsFetcherVersion = 2;
   npmDepsHash = "sha256-liUJ/0E2FXW0VwijuzrRJANZA2obqzzAcFLEEkSv2TY=";
