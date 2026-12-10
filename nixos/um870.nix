@@ -71,7 +71,7 @@ let
     };
   };
 in {
-  imports = [ ./um870-studio.nix ./um870-roblox.nix ./um870-youtarr.nix ./um870-torrents.nix ];
+  imports = [ ./um870-studio.nix ./um870-roblox.nix ./um870-youtarr.nix ./um870-torrents.nix ./roblox-sites.nix ];
 
   boot = {
     kernelPackages = um870KernelPkgs.linuxPackages_latest;

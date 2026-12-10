@@ -6,7 +6,7 @@ stdenvNoCC.mkDerivation {
   # Keep deployment source tied to a reviewed commit, never a dirty worktree.
   src = builtins.fetchGit {
     url = "file:///home/hjalte/documents/vps-hub";
-    rev = "2ea207dd8c52b0605069a40dd96d281b0c128928";
+    rev = "ca8042d73d4f5734f3949f8dc958ca4b007e43a2";
   };
 
   # Vortex embeds the full catalog separately from its newest 25 visible links.
@@ -32,6 +32,8 @@ stdenvNoCC.mkDerivation {
     ${lib.optionalString (mediaPage != null) ''
       install -Dm644 ${mediaPage} "$out/share/vps-hub/media/index.html"
     ''}
+    install -Dm755 publish_roblox_result.py "$out/bin/roblox-site-result"
+    substituteInPlace "$out/bin/roblox-site-result" --replace-fail '#!/usr/bin/env python3' '#!${python3}/bin/python3'
     install -Dm644 preferences.py $out/lib/vps-hub/preferences.py
     mkdir -p $out/share/manga-shelf
     cp -R manga/server.py manga/sources.py manga/public $out/share/manga-shelf/
