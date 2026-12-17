@@ -17,6 +17,15 @@
     mediaPage = if isVpsGuest then null else ../pkgs/vps-hub-media.html;
     extraApps = lib.optionals (!isVpsGuest) [
       {
+        id = "playtests";
+        title = "Playtest recordings";
+        description = "Upload a narrated Roblox playtest to start a fresh Codex implementation on the LPS.";
+        icon = "/playtests/icon.svg";
+        route = "/playtests/";
+        health = "/playtests/healthz";
+        host = "LPS";
+      }
+      {
         id = "media";
         title = "Media";
         description = "Open Youtarr, Jellyfin, Radarr, qBittorrent, and Prowlarr.";
