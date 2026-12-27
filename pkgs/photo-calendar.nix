@@ -1,16 +1,29 @@
-{stdenvNoCC, nodejs_22}:
-stdenvNoCC.mkDerivation {
+{
+  stdenv,
+  nodejs_22,
+  rustc,
+  lld,
+}:
+stdenv.mkDerivation {
   pname = "photo-calendar";
-  version = "1.0.0";
+  version = "1.1.0";
   src = builtins.fetchGit {
     url = "file:///home/hjalte/documents/calender";
-    rev = "0138bf73be4a17af6d2a7caa27804e31193083c8";
+    rev = "52cc8648737ebd6b6e92bbebd3577d1a64a3e624";
   };
+  nativeBuildInputs = [rustc lld];
   nativeCheckInputs = [nodejs_22];
+  buildPhase = ''
+    runHook preBuild
+    bash build-engine.sh
+    runHook postBuild
+  '';
   doCheck = true;
   checkPhase = ''
     runHook preCheck
-    for script in app.js project.js scenery.js icloud.js; do
+    rustc --edition 2021 --test calendar.rs -o calendar-test
+    ./calendar-test
+    for script in app.js project.js scenery.js renderer.js calendar-wasm.js icloud.js; do
       node --check "$script"
     done
     node --test test/icloud.test.js
@@ -18,7 +31,7 @@ stdenvNoCC.mkDerivation {
   '';
   installPhase = ''
     runHook preInstall
-    install -Dm644 -t "$out/share/photo-calendar" index.html icon.svg styles.css app.js project.js scenery.js
+    install -Dm644 -t "$out/share/photo-calendar" index.html icon.svg styles.css app.js project.js scenery.js renderer.js calendar-wasm.js
     install -Dm644 icloud.js "$out/lib/photo-calendar/icloud.js"
     runHook postInstall
   '';
