@@ -1,4 +1,4 @@
-{ config, pkgs, lib, um870KernelPkgs, um870MediaPkgs, handyPackage, ... }:
+{ config, pkgs, lib, um870KernelPkgs, um870MediaPkgs, handyPackage, openCodeApi, ... }:
 let
   owner = "hjalte";
   home = "/home/${owner}";
@@ -90,6 +90,37 @@ in {
   hardware.cpu.amd.updateMicrocode = true;
   networking.hostName = "um870";
   networking.networkmanager.enable = true;
+  networking.networkmanager.wifi.powersave = false;
+
+  # The MT7902 can stall on 5 GHz despite a strong signal. Keep the saved
+  # profile dual-band and roam only after repeated stalls to the local router.
+  systemd.services.um870-wifi = {
+    description = "Check UM870 home Wi-Fi latency and select a responsive band";
+    after = [ "NetworkManager.service" ];
+    unitConfig.ConditionPathExists = "/sys/class/net/wlp3s0";
+    path = [ config.networking.networkmanager.package pkgs.iproute2 pkgs.iputils pkgs.systemd ];
+    environment.LC_ALL = "C";
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${./um870-wifi.py}";
+      TimeoutStartSec = "90s";
+      RuntimeDirectory = "um870-wifi";
+      RuntimeDirectoryPreserve = "yes";
+      RuntimeDirectoryMode = "0700";
+      ProtectHome = true;
+      ProtectSystem = "strict";
+      NoNewPrivileges = true;
+      CapabilityBoundingSet = [ "CAP_NET_RAW" ];
+    };
+  };
+  systemd.timers.um870-wifi = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "45s";
+      OnUnitInactiveSec = "30s";
+      AccuracySec = "2s";
+    };
+  };
   console.keyMap = "dk";
   users.users.hjalte = {
     uid = 1000;
@@ -182,6 +213,10 @@ in {
       };
     };
   };
+
+  # Queue workers have a separate PATH from the user's login shell.
+  home-manager.extraSpecialArgs = { inherit openCodeApi; };
+  systemd.services.codex-queue.path = [ openCodeApi ];
 
   # The old VPS owns scheduled work until its final data snapshot is installed.
   systemd.services.codex-queue.unitConfig.ConditionPathExists = "/var/lib/um870-migration/ready";

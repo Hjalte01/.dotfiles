@@ -110,10 +110,17 @@ class VortexTests(unittest.TestCase):
         record = chapter_record("26.5", title=title)
         # Vortex's serializer escapes HTML-sensitive text with JS hex escapes.
         record = record.replace('title:"A ', 'title:"\\x3CExtra\\x3E A ')
-        chapters, locked = vortex_chapters(document([record]), SERIES)
+        chapters, locked, published = vortex_chapters(document([record]), SERIES)
         self.assertEqual(chapters["26.5"][2], "<Extra> " + title)
         self.assertEqual(locked, set())
+        self.assertEqual(published, "")
         self.assertEqual(list(chapters), ["26.5"])
+
+    def test_newest_chapter_creation_date_survives_refresh(self):
+        records = [chapter_record("26"), chapter_record("27").replace(
+            'title:""', 'title:"",createdAt:"2025-11-03T11:00:00Z",updatedAt:"2025-11-07T04:22:00Z"')]
+        view = self.refresh(self.save(), document(records))
+        self.assertEqual(view["lastRelease"], "2025-11-03T11:00:00+00:00")
 
     def test_incomplete_or_unusable_hydration_is_rejected(self):
         good = chapter_record("27")

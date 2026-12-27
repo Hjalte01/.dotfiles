@@ -11,6 +11,9 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Match the PC's API-only OpenCode without changing the LPS system pin.
+    nixpkgs-opencode.url = "github:nixos/nixpkgs/c56a87d8e41ce69bd2af57eb35dcc117a9dfca33";
+
     # Keep media security updates independent of the host and kernel pins.
     nixpkgs-um870-media.url = "github:NixOS/nixpkgs/nixos-26.05";
 
@@ -83,6 +86,7 @@
         system = "x86_64-linux";
         specialArgs = {
           isVpsGuest = false;
+          openCodeApi = inputs.nixpkgs-opencode.legacyPackages.x86_64-linux.callPackage ./pkgs/opencode-api.nix {};
           um870MediaPkgs = import inputs.nixpkgs-um870-media { system = "x86_64-linux"; };
           um870KernelPkgs = import inputs.nixpkgs-um870-kernel { system = "x86_64-linux"; };
           handyPackage = handy.packages.x86_64-linux.default;

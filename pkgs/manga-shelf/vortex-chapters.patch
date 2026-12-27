@@ -1,6 +1,6 @@
 --- a/manga/sources.py
 +++ b/manga/sources.py
-@@ -330,12 +330,92 @@
+@@ -372,12 +372,94 @@
      return image
  
  
@@ -56,7 +56,7 @@
 +        rows = json.loads(serialized, parse_int=str, parse_float=str, object_pairs_hook=json_object)
 +        if not isinstance(rows, list) or len(rows) != int(total[1]):
 +            raise ValueError
-+        chapters, locked = {}, set()
++        chapters, locked, dates = {}, set(), {}
 +        for row in rows:
 +            if not isinstance(row, dict) or not isinstance(row.get("slug"), str):
 +                raise ValueError
@@ -72,9 +72,10 @@
 +            if not isinstance(title, str) or chapter in chapters:
 +                raise ValueError
 +            chapters[chapter] = [chapter, link.chapter_url, title[:240]]
++            dates[chapter] = published_at(row.get("createdAt"))
 +            if any(flags):
 +                locked.add(chapter)
-+        return chapters, locked
++        return chapters, locked, dates[max(chapters, key=Decimal)]
 +    except (ValueError, TypeError, RecursionError):
 +        raise SourceError(message) from None
 +
@@ -88,8 +89,9 @@
 +    if provider == "vortex":
 +        complete = vortex_chapters(document, series)
 +        if complete is not None:
-+            chapters, locked = complete
-+            return Catalog(title, list(chapters.values()), image, tuple(sorted(locked)))
++            chapters, locked, published = complete
++            return Catalog(title, list(chapters.values()), image, tuple(sorted(locked)),
++                           published=published)
      chapters = {}
      locked = set()
      anchors = list(re.finditer(r'<a\b[^>]*\bhref=["\']([^"\']+)["\'][^>]*>', document, re.I))

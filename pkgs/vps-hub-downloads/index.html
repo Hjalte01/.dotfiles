@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Downloads · VPS Hub</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./downloads.css">
+  <script type="module" src="./downloads.js"></script>
+</head>
+<body>
+  <main>
+    <a class="back" href="/">← VPS Hub</a>
+    <header>
+      <h1>Downloads</h1>
+      <p>Links are available for 24 hours.</p>
+    </header>
+    <p id="status" role="status">Loading downloads…</p>
+    <ul id="downloads" aria-label="Available downloads"></ul>
+    <template id="download-row">
+      <li>
+        <div>
+          <h2></h2>
+          <p class="details"></p>
+        </div>
+        <div class="actions">
+          <a class="vlc">Download in VLC</a>
+          <a class="safari">Safari download</a>
+        </div>
+      </li>
+    </template>
+  </main>
+</body>
+</html>

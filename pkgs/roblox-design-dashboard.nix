@@ -8,6 +8,7 @@ stdenvNoCC.mkDerivation {
   pname = "roblox-design-dashboard";
   version = "1.0.0";
   src = import ./roblox-studio-source.nix;
+  patches = [ ../patches/roblox-design-active-jobs.patch ];
   dontBuild = true;
   nativeBuildInputs = [ makeWrapper ];
   nativeCheckInputs = [ python nodejs_22 git ];

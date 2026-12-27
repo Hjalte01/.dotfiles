@@ -6,7 +6,7 @@ stdenvNoCC.mkDerivation {
   # Keep deployment source tied to a reviewed commit, never a dirty worktree.
   src = builtins.fetchGit {
     url = "file:///home/hjalte/documents/vps-hub";
-    rev = "ca8042d73d4f5734f3949f8dc958ca4b007e43a2";
+    rev = "ee47b7be855995c8ad44f22663164992e1a01fef";
   };
 
   # Vortex embeds the full catalog separately from its newest 25 visible links.
@@ -16,7 +16,7 @@ stdenvNoCC.mkDerivation {
   doCheck = true;
   checkPhase = ''
     runHook preCheck
-    python3 -B -m unittest discover -s test -p 'test_manga.py'
+    python3 -B -m unittest discover -s test
     PYTHONPATH=manga python3 -B ${./manga-shelf/test_vortex.py}
     runHook postCheck
   '';

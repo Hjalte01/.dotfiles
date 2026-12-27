@@ -1,0 +1,4 @@
+interface:
+  display_name: "Roblox Test Hub"
+  short_description: "Publish changed Roblox builds to the private iPad Test Hub"
+  default_prompt: "Use $roblox-test-hub to publish this project’s verified playable changes to the shared private iPad Test Hub."

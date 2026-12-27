@@ -34,6 +34,15 @@
         health = "/media/";
         host = "LPS";
       }
+      {
+        id = "downloads";
+        title = "Downloads";
+        description = "Temporary video links you can download directly in VLC.";
+        icon = "/youtarr/icon.png";
+        route = "/downloads/";
+        health = "/downloads/";
+        host = "LPS";
+      }
     ];
   };
   robloxDesignDashboard = pkgs.callPackage ../pkgs/roblox-design-dashboard.nix {};
@@ -94,6 +103,7 @@ in {
   imports = lib.optional isVpsGuest "${modulesPath}/profiles/qemu-guest.nix" ++ [
     ./obsidian-webdav.nix
     ./manga-shelf.nix
+    ./vps-hub-downloads.nix
     ./roblox-design-dashboard.nix
     ./roblox-opportunities.nix
     ./roblox-asset-studio.nix

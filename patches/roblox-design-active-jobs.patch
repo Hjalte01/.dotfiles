@@ -1,0 +1,44 @@
+--- a/website/app.py
++++ b/website/app.py
+@@ -502,5 +502,11 @@
+         self.expire_leases()
+         workers = self.workers()
+-        for pending in self.db.execute("SELECT * FROM jobs WHERE status IN ('queued','waiting_for_worker')").fetchall():
++        # Keep history for retired games without resolving their missing sources.
++        active = list(self.games)
++        if not active:
++            return []
++        scope = 'game IN (' + ','.join('?' for _ in active) + ')'
++        for pending in self.db.execute(
++                f"SELECT * FROM jobs WHERE {scope} AND status IN ('queued','waiting_for_worker')", active).fetchall():
+             required = json.loads(pending['payload']).get('requiredResources', [])
+             available = any(w['online'] and pending['game'] in w.get('games', []) and pending['kind'] in w.get('capabilities', []) and set(required).issubset(w.get('resources', [])) for w in workers)
+@@ -510,5 +516,5 @@
+                 self.db.execute('UPDATE jobs SET status=?,message=?,updated=? WHERE id=?', (target, message, now(), pending['id']))
+         self.db.commit()
+-        sql, args = 'SELECT * FROM jobs WHERE 1=1', []
++        sql, args = 'SELECT * FROM jobs WHERE ' + scope, active
+         if game_id:
+             sql += ' AND game=?'
+--- a/website/tests/test_job_dispatch.py
++++ b/website/tests/test_job_dispatch.py
+@@ -33,4 +33,19 @@
+         self.app = Dashboard(self.repo, self.state, self.config)
+         self.server.app = self.app
++
++    def test_retired_game_jobs_stay_saved_but_out_of_active_lists(self):
++        old = self.create(dispatch='send')
++        active = self.create(game='beta_game')
++        registration = self.config / 'alpha_game.json'
++        registration.rename(self.config / 'alpha_game.disabled')
++        self.restart()
++        for path in ('/api/games', '/api/jobs', '/api/games/beta_game'):
++            status, data, _ = self.request(path)
++            self.assertEqual(status, 200, path)
++            self.assertEqual([job['id'] for job in data['jobs']], [active['id']])
++        self.assertEqual(self.app.get_job(old['id'])['status'], 'waiting_for_worker')
++        (self.config / 'alpha_game.disabled').rename(registration)
++        self.restart()
++        self.assertEqual([job['id'] for job in self.app.jobs('alpha_game')], [old['id']])
+
+     def test_new_and_migrated_databases_default_to_paused(self):

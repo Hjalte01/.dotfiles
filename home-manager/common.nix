@@ -4,7 +4,8 @@
   osConfig ? {},
   pkgs,
   ...
-}: let
+} @ args: let
+  openCodeApi = args.openCodeApi or null;
   codex = pkgs.callPackage ../pkgs/codex-cli.nix {};
   hendrix = pkgs.callPackage ../pkgs/hendrix.nix {};
   devices = pkgs.callPackage ../pkgs/devices.nix {};
@@ -45,6 +46,11 @@
       - This machine is the Minisforum UM870 server. Its NixOS configuration is `nixos/um870.nix` and its flake target is `um870`.
       - Keep shared server services in `nixos/mobile-dev.nix` and hardware-specific settings in `nixos/um870.nix`.
       - When Codex Queue owns the run, let it handle Git synchronization.
+
+      ## OpenCode API
+
+      - Only when I ask to use OpenCode, run `opencode-api run "your prompt"` in the relevant working directory. This uses the paid OpenAI API. Stay within the task scope and use the normal Codex approval flow if network access is required.
+      - The launcher handles authentication. Never print or copy its key or auth environment into prompts, logs, or the repository. Leave Codex's own login unchanged.
     ''
     else ''
       ## This Host
@@ -55,7 +61,7 @@
       - On this main PC, automatic task-completion commit/push is enabled only for `/home/hjalte/Documents/other/side_projects/roblox_gamemodes` and that repository's worktrees (Git remote `Hjalte01/roblox-gamemodes`). Other PC repositories keep their existing push behavior; do not automatically commit/push them unless explicitly requested. In the Roblox repository, publish only completed, verified, owned work once no other task is editing the checkout.
     '';
 in {
-  imports = [./themes.nix ./reference-3d.nix];
+  imports = [./themes.nix ./reference-3d.nix ./roblox-cloud.nix];
 
   home.username = "hjalte";
   home.homeDirectory = "/home/hjalte";
@@ -127,6 +133,10 @@ in {
     run ${codexConfigPython}/bin/python3 ${../scripts/codex-rea.py} ${rea} ${pkgs.nodejs_22}/bin/node
   '';
 
+  xdg.configFile."opencode/opencode.jsonc" = lib.mkIf (openCodeApi != null) {
+    source = ./opencode.jsonc;
+  };
+
   home.packages = with pkgs; [
     (writeShellScriptBin "c" ''
       source ${../bash/clipboard.sh}
@@ -178,7 +188,7 @@ in {
     zsh
     zotero
     zoxide
-  ];
+  ] ++ lib.optional (openCodeApi != null) openCodeApi;
 
   home.file = {
     ".config/pdfpick/roots".text = ''

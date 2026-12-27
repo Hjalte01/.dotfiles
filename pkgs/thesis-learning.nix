@@ -6,7 +6,7 @@ buildNpmPackage {
 
   src = builtins.fetchGit {
     url = "file:///home/hjalte/documents/thesis";
-    rev = "78a87b250986600e346525463946bda57fceee74";
+    rev = "6e88bc392469dcd5837a210678bcb93f31496214";
   };
   sourceRoot = "source/learning_site";
 

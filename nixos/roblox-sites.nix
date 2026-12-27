@@ -17,6 +17,8 @@ in {
     "C ${state}/results.json 0640 hjalte ${group} - ${empty}"
   ];
 
+  systemd.services.vps-hub-preferences.environment.ROBLOX_RESULTS_INDEX = "${state}/results.json";
+
   services.nginx.virtualHosts."vps-hub".locations = {
     "= /roblox-sites" = {
       return = "308 /roblox-sites/";
@@ -26,6 +28,18 @@ in {
       root = hubRoot;
       tryFiles = "$uri $uri/ =404";
       extraConfig = privateGet;
+    };
+    "= /roblox-sites/ratings" = {
+      proxyPass = "http://unix:/run/vps-hub-preferences/api.sock";
+      extraConfig = ''
+        if ($roblox_review_owner = 0) { return 403; }
+        limit_except GET POST { deny all; }
+        proxy_set_header X-Hub-Identity $http_tailscale_user_login;
+        proxy_set_header Host $host;
+        proxy_set_header Cookie "";
+        proxy_set_header Authorization "";
+        client_max_body_size 4k;
+      '';
     };
     "= /roblox-sites/results.json" = {
       alias = "${state}/results.json";

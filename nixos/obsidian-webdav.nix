@@ -90,6 +90,8 @@ in {
       Type = "simple";
       User = webdavUser;
       Group = webdavUser;
+      # Remotely Save compares each file’s modification time. With --no-modtime,
+      # rclone reports the parent directory’s time for every file in it.
       ExecStart = lib.concatStringsSep " " [
         (lib.getExe pkgs.rclone)
         "serve webdav"
@@ -98,7 +100,6 @@ in {
         "--baseurl /obsidian"
         "--htpasswd ${webdavSecrets}/htpasswd"
         "--config /dev/null"
-        "--no-modtime"
       ];
       Restart = "on-failure";
       RestartSec = "5s";

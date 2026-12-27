@@ -3,6 +3,7 @@
 let
   dashboard = pkgs.callPackage ../pkgs/roblox-design-dashboard.nix {};
   source = "/srv/roblox-design-source";
+  repository = "/home/hjalte/documents/roblox-gamemodes";
 in {
   users.groups.roblox-design-dashboard = {};
   users.users.roblox-design-dashboard = {
@@ -13,6 +14,17 @@ in {
   systemd.tmpfiles.rules = [
     "d ${source} 0755 root root -"
     "d /home/hjalte/documents/roblox-design-candidates 0700 hjalte users -"
+  ] ++ map (file:
+    # Private checkouts can leave these sources at 0600. The dashboard hashes them.
+    "a+ ${repository}/games/awakened_miner/${file} - - - - u:roblox-design-dashboard:r--"
+  ) [
+    "concept/README.md"
+    "game/art/passes/README.md"
+    "game/src/Client/FilmCast.luau"
+    "game/src/Client/FilmOverlay.luau"
+    "game/src/Client/Storyboard.luau"
+    "game/src/Shared/Passes.luau"
+    "game/tests/films.luau"
   ];
   systemd.services.roblox-design-dashboard = {
     description = "Private Roblox visual design reviews";
@@ -23,6 +35,8 @@ in {
       PYTHONDONTWRITEBYTECODE = "1";
       PYTHONUNBUFFERED = "1";
       DASHBOARD_REPO = source;
+      # Keep game registrations with the read-only checkout they describe.
+      DASHBOARD_CONFIG_DIR = "${source}/website/config";
       DASHBOARD_STATE = "/var/lib/roblox-design-dashboard";
       CAPTURE_ROOT = "/var/lib/roblox-design-dashboard/gallery/current";
       DASHBOARD_HOST = "127.0.0.1";
@@ -58,7 +72,7 @@ in {
       ProtectSystem = "strict";
       # Preserve the actual Git source identity, mounted read-only despite ProtectHome.
       BindReadOnlyPaths = [
-        "/home/hjalte/documents/roblox-gamemodes:${source}"
+        "${repository}:${source}"
         "/var/lib/roblox-asset-studio/bundles:/run/roblox-approved-assets"
         "/var/lib/roblox-asset-studio/jobs/maps:/run/roblox-map-jobs"
       ];
@@ -90,8 +104,9 @@ in {
           raise SystemExit("Dashboard did not become ready at the expected revision; retrying safely.")
     '';
     workerConfig = pkgs.writeText "roblox-design-worker.json" (builtins.toJSON {
-      games = [ "resonance_lab" "era_mining" "alien_evolution" ];
-      resources = [ "codex:serial" "source:resonance_lab" ];
+      # Only advertise explicitly enabled games that are still registered.
+      games = [ "era_mining" ];
+      resources = [ "codex:serial" ];
       timeoutSeconds = 86400;
       commands.implement = [ "${python}/bin/python3" "-B" "${dashboard}/share/roblox-design-dashboard/website/implementation_adapter.py" ];
       commands.generate = [ "${python}/bin/python3" "-B" "${dashboard}/share/roblox-design-dashboard/website/codex_queue_adapter.py" ];
@@ -108,9 +123,10 @@ in {
       PYTHONPATH = "${queue}/${pkgs.python3.sitePackages}";
       CODEX_HOME = "/home/hjalte/.codex";
       DASHBOARD_QUEUE_DB = "/var/lib/codex-queue/queue.sqlite3";
-      DASHBOARD_QUEUE_REPOSITORY = "/home/hjalte/documents/roblox-gamemodes";
+      DASHBOARD_QUEUE_REPOSITORY = repository;
       DASHBOARD_QUEUE_LINKS = "/var/lib/roblox-design-worker/queue-links";
       DASHBOARD_IMPLEMENTATION_ENABLED = "1";
+      DASHBOARD_IMPLEMENTATION_CONFIG_DIR = "${repository}/website/config";
       DASHBOARD_IMPLEMENTATION_WORKTREES = "/home/hjalte/documents/roblox-design-candidates";
       DASHBOARD_IMPLEMENTATION_LINKS = "/var/lib/roblox-design-worker/implementation-links";
       DASHBOARD_GENERATED_IMAGES = "/home/hjalte/.codex/generated_images";
@@ -133,7 +149,7 @@ in {
       PrivateDevices = true;
       ProtectHome = "read-only";
       ProtectSystem = "strict";
-      ReadWritePaths = [ "/var/lib/codex-queue" "/var/lib/roblox-design-worker" "/home/hjalte/documents/roblox-design-candidates" "/home/hjalte/documents/roblox-gamemodes/.git" ];
+      ReadWritePaths = [ "/var/lib/codex-queue" "/var/lib/roblox-design-worker" "/home/hjalte/documents/roblox-design-candidates" "${repository}/.git" ];
       ProtectKernelTunables = true;
       ProtectControlGroups = true;
       RestrictSUIDSGID = true;
