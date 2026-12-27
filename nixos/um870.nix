@@ -71,7 +71,7 @@ let
     };
   };
 in {
-  imports = [ ./um870-studio.nix ./um870-roblox.nix ./um870-youtarr.nix ./um870-torrents.nix ./roblox-sites.nix
+  imports = [ ./photo-books.nix ./um870-studio.nix ./um870-roblox.nix ./um870-youtarr.nix ./um870-torrents.nix ./roblox-sites.nix
     (import ./roblox-playtests.nix { inherit codex dictationLive; })
   ];
 

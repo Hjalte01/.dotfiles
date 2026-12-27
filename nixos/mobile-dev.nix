@@ -18,6 +18,16 @@
     mediaPage = if isVpsGuest then null else ../pkgs/vps-hub-media.html;
     extraApps = lib.optionals (!isVpsGuest) [
       {
+        id = "photo-books";
+        category = "Personal";
+        title = "Folio · Photos";
+        description = "Browse family photos and videos, collect trips in books and print them.";
+        icon = "/photos/icon.svg";
+        route = "/photos/";
+        health = "/photos/healthz";
+        host = "LPS";
+      }
+      {
         id = "photo-calendar";
         category = "Personal";
         title = "Photo Calendar";
