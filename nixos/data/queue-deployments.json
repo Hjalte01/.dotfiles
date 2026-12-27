@@ -60,6 +60,18 @@
       "revision_health_url": "http://127.0.0.1:8787/healthz"
     },
     {
+      "name": "Photo Calendar",
+      "repository": "/home/hjalte/documents/calender",
+      "kind": "nixos",
+      "branch": "main",
+      "pin": "pkgs/photo-calendar.nix",
+      "services": ["photo-calendar-import.service"],
+      "health_urls": ["http://127.0.0.1:8080/calendar/"],
+      "refresh": "Update the pinned calendar revision and run nxb for um870.",
+      "note": "The LPS serves static editor files and a loopback handler for published iCloud feeds.",
+      "version_id": "photo-calendar"
+    },
+    {
       "name": "Cookbook",
       "repository": "/home/hjalte/documents/hjaltes-cookbook",
       "kind": "nixos",

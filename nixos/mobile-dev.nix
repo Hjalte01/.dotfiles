@@ -13,9 +13,19 @@
   cookbook = pkgs.callPackage ../pkgs/cookbook.nix {};
   aiConcepts = pkgs.callPackage ../pkgs/ai-concepts.nix {};
   atdlLearning = pkgs.callPackage ../pkgs/atdl-learning.nix {};
+  photoCalendar = pkgs.callPackage ../pkgs/photo-calendar.nix {};
   vpsHub = pkgs.callPackage ../pkgs/vps-hub.nix {
     mediaPage = if isVpsGuest then null else ../pkgs/vps-hub-media.html;
     extraApps = lib.optionals (!isVpsGuest) [
+      {
+        id = "photo-calendar";
+        title = "Photo Calendar";
+        description = "Make a printable family calendar with monthly photos, birthdays and events.";
+        icon = "/calendar/icon.svg";
+        route = "/calendar/";
+        health = "/calendar/";
+        host = "LPS";
+      }
       {
         id = "playtests";
         title = "Playtest recordings";
@@ -86,7 +96,7 @@
     ((lib.mapAttrs (_: app: {
       number = app.src.revCount;
       revision = app.src.rev;
-    }) {
+    }) ({
       home = vpsHub;
       manga-shelf = vpsHub;
       roblox-studio = robloxDesignDashboard;
@@ -98,7 +108,9 @@
       ai-concepts = aiConcepts;
       atdl-learning = atdlLearning;
       cookbook = cookbook;
-    }) // { system = { number = 0; revision = config.system.configurationRevision; }; }));
+    } // lib.optionalAttrs (!isVpsGuest) {
+      photo-calendar = photoCalendar;
+    })) // { system = { number = 0; revision = config.system.configurationRevision; }; }));
 in {
   imports = lib.optional isVpsGuest "${modulesPath}/profiles/qemu-guest.nix" ++ [
     ./obsidian-webdav.nix
@@ -455,7 +467,52 @@ in {
           extraConfig = ''add_header Cache-Control "no-cache" always;'';
           tryFiles = "$uri $uri/ =404";
         };
+      } // lib.optionalAttrs (!isVpsGuest) {
+        "= /calendar" = {
+          return = "308 /calendar/";
+          extraConfig = "absolute_redirect off;";
+        };
+        "/calendar/" = {
+          alias = "${photoCalendar}/share/photo-calendar/";
+          extraConfig = ''
+            index index.html;
+            add_header Cache-Control "no-cache" always;
+            add_header Referrer-Policy "no-referrer" always;
+            add_header X-Content-Type-Options "nosniff" always;
+          '';
+        };
+        "= /calendar/import-ics" = {
+          proxyPass = "http://127.0.0.1:18742";
+          extraConfig = ''
+            access_log off;
+            client_max_body_size 8k;
+            proxy_read_timeout 16s;
+            proxy_set_header Cookie "";
+            proxy_set_header Authorization "";
+            proxy_buffering off;
+          '';
+        };
       };
+    };
+  };
+
+  # Only the iCloud import helper needs a process. Personal projects stay
+  # in the browser. Serve just the static editor under the Hub prefix.
+  systemd.services.photo-calendar-import = lib.mkIf (!isVpsGuest) {
+    description = "Import published iCloud feeds for the private Photo Calendar";
+    wantedBy = ["multi-user.target"];
+    after = ["network.target"];
+    serviceConfig = {
+      ExecStart = "${pkgs.nodejs_22}/bin/node ${photoCalendar}/lib/photo-calendar/icloud.js";
+      DynamicUser = true;
+      Restart = "on-failure";
+      NoNewPrivileges = true;
+      PrivateTmp = true;
+      PrivateDevices = true;
+      ProtectHome = true;
+      ProtectSystem = "strict";
+      RestrictAddressFamilies = ["AF_INET" "AF_INET6" "AF_UNIX"];
+      MemoryMax = "256M";
     };
   };
 
