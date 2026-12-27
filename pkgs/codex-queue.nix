@@ -2,7 +2,7 @@
   # Pin committed application source; reuse its runtime dependencies and checks.
   src = builtins.fetchGit {
     url = "file:///home/hjalte/documents/codex-queue";
-    rev = "126de28f978030d8211dacdd072678c677019626";
+    rev = "0594d9c0a9d6408e0e42bf93d847ea9b19106dd3";
   };
   queue = callPackage (src + "/package.nix") {inherit src;};
 in
