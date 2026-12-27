@@ -1,5 +1,5 @@
 # Both Roblox website services use the same verified source revision.
 builtins.fetchGit {
   url = "file:///home/hjalte/documents/roblox-gamemodes";
-  rev = "c9ac475460d4b38a0350443a64651fe303a1580f";
+  rev = "c23fe2bbe4d294c5845fde0b404dc8e35abaf313";
 }
