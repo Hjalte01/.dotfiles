@@ -143,6 +143,15 @@
     },
     {
       "name": "Dotfiles / mobile-dev",
+      "projects": [
+        {
+          "directory": "pkgs/photo-books",
+          "name": "Folio · Photos",
+          "url": "https://mobile-dev.tail55f864.ts.net:10443/#/timeline",
+          "services": ["photo-books.service"],
+          "health_urls": ["http://127.0.0.1:8080/photos/healthz"]
+        }
+      ],
       "repository": "/home/hjalte/.dotfiles",
       "kind": "nixos",
       "branch": "main",

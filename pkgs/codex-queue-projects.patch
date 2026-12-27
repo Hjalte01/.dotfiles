@@ -1,0 +1,232 @@
+--- a/codex_queue/app.py
++++ b/codex_queue/app.py
+@@ -13,7 +13,7 @@
+ from pathlib import Path
+ from urllib.parse import urlparse
+
+-from flask import send_file, Response, Flask, abort, flash, redirect, render_template, request, session, url_for
++from flask import g, send_file, Response, Flask, abort, flash, redirect, render_template, request, session, url_for
+ from flask.sessions import SecureCookieSessionInterface
+ from werkzeug.middleware.proxy_fix import ProxyFix
+ from werkzeug.serving import make_server
+@@ -48,7 +48,12 @@
+
+ def create_app(config: dict | None = None) -> Flask:
+     app = Flask(__name__)
+-    app.jinja_env.filters["repo_name"] = project_name
++    @app.template_filter("repo_name")
++    def display_project(path):
++        scoped = g.get("scoped_projects")
++        if scoped is None:
++            scoped = g.scoped_projects = deploy.registered_projects()
++        return scoped[path][1]["name"] if path in scoped else project_name(path)
+     app.jinja_env.filters["project_groups"] = project_groups
+     app.jinja_env.tests["game_project"] = lambda path: project_category(path) == "Roblox" and Path(path).parent.name == "games"
+     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_port=1, x_prefix=1)
+@@ -103,7 +108,9 @@
+     @app.context_processor
+     def repository_choices():
+         defaults = codex_defaults()
+-        return {"projects": store.projects(), "default_model": defaults.get("model", ""),
++        links = {path: entry["url"] for path, (_, entry) in deploy.registered_projects().items()
++                 if entry.get("url", "").startswith("https://")}
++        return {"project_links": links, "projects": store.projects(), "default_model": defaults.get("model", ""),
+                 "default_effort": defaults.get("model_reasoning_effort", ""), "models": model_choices()}
+
+     @app.before_request
+--- a/codex_queue/core.py
++++ b/codex_queue/core.py
+@@ -1,7 +1,7 @@
+ from __future__ import annotations
+
+ from .images import image_arguments
+-from .projects import game_directories, project_choices, seed_game_prompts
++from .projects import game_directories, game_project, project_choices, seed_game_prompts
+
+ from concurrent.futures import ThreadPoolExecutor
+ import tomllib
+@@ -657,8 +657,16 @@
+         # The queue still accepts internal worktree jobs. A game is only a
+         # working directory. Locks, Git, deployments and reviews use the root.
+         target = Path(path)
++        if not game_project(target) and (target / ".git").exists():
++            return self.validate_repository(path), None
++        registered = deploy.registered_projects().get(str(target))
++        if registered:
++            repo = self.validate_repository(registered[0])
++            if repo == registered[0]:
++                return repo, str(target)
++            raise ValueError("Invalid project directory")
+         root = str(target.parent.parent)
+-        if target.parent.name == "games" and Path(root).name == "roblox-gamemodes":
++        if game_project(target):
+             if str(target) not in game_directories(root):
+                 raise ValueError("The selected game is no longer available")
+             repo = self.validate_repository(root)
+@@ -1551,11 +1559,17 @@
+             argv = codex_argv(self.codex, root, execution["model"], execution["effort"], (self.store.validate_repository(root),))
+             if execution.get("project"):
+                 if self.store.resolve_project(execution["project"]) != (root, execution["project"]):
+-                    raise ValueError("The selected game is no longer available")
+-                game = Path(repo) / Path(execution["project"]).relative_to(root)
+-                if not game.is_dir() or game.resolve() != game or not (game / "MASTER_PROMPT.md").is_file():
+-                    raise ValueError("The selected game is missing from this checkout")
+-                argv[argv.index("--cd") + 1] = str(game)
++                    raise ValueError("The selected project is no longer available")
++                project_dir = Path(repo) / Path(execution["project"]).relative_to(root)
++                if not project_dir.is_dir() or project_dir.resolve() != project_dir:
++                    raise ValueError("The selected project is missing from this checkout")
++                if game_project(execution["project"]):
++                    game = project_dir
++                    if not (game / "MASTER_PROMPT.md").is_file():
++                        raise ValueError("The selected game is missing from this checkout")
++                elif execution.get("worktree"):
++                    raise ValueError("Unexpected game worktree for an app project")
++                argv[argv.index("--cd") + 1] = str(project_dir)
+             if run["kind"] in READ_ONLY_KINDS:
+                 argv.remove("--approve-for-me")
+                 argv = argv[:-1] + ["--sandbox", "read-only", "--config", 'approval_policy="never"', "-"]
+--- a/codex_queue/deploy.py
++++ b/codex_queue/deploy.py
+@@ -53,6 +53,28 @@
+     return data
+
+
++def registered_projects(apps=None):
++    """Only explicit, real subdirectories of registered checkouts can be targets."""
++    selected = {}
++    for app in registry()['apps'] if apps is None else apps:
++        for entry in app.get('projects', []):
++            root = Path(app['repository'])
++            relative = Path(entry['directory'])
++            if (not root.is_absolute() or relative.is_absolute() or not relative.parts
++                    or any(part.startswith('.') for part in relative.parts)):
++                continue
++            target = root / relative
++            if (not (root / '.git').is_dir() or not target.is_dir()
++                    or target.resolve() != target):
++                continue
++            # A nested repository has a different Git lifecycle.
++            if any((root.joinpath(*relative.parts[:depth]) / '.git').exists()
++                   for depth in range(1, len(relative.parts) + 1)):
++                continue
++            selected[str(target)] = (str(root), entry)
++    return selected
++
++
+ def plan_for(repository, path=None):
+     data = registry(path)
+     matches = [app for app in data['apps'] if os.path.realpath(app['repository']) == os.path.realpath(repository)]
+@@ -70,6 +92,12 @@
+     repo = snapshot.get('repository', run['repository'])
+     try:
+         plan = plan_for(repo)
++        project = snapshot.get('project')
++        for entry in plan.get('projects', []):
++            if str(Path(repo) / entry['directory']) == project:
++                plan['name'] = entry['name']
++                for key in ('services', 'health_urls'):
++                    plan[key] = list(dict.fromkeys(plan.get(key, []) + entry.get(key, [])))
+         immediate = run['refresh_after'] or db.execute('SELECT refresh_mode FROM settings').fetchone()[0] == 'each_prompt'
+         state = ('pending' if immediate else 'waiting') if plan['kind'] == 'nixos' else 'not_configured' if plan['kind'] == 'unknown' else 'skipped'
+         message = ('Code finished. Waiting to verify and update the live app before the next prompt.'
+--- a/codex_queue/parallel.py
++++ b/codex_queue/parallel.py
+@@ -1,12 +1,13 @@
+ """Scheduling policy shared by the dispatcher and deployment checks."""
+ import json
++from .projects import game_project
+
+ MAX_CONCURRENT = 6
+
+
+ def isolated_game(row):
+     """Existing snapshots must continue in exactly their original checkout."""
+-    if row["kind"] != "prompt" or not row["project"]:
++    if row["kind"] != "prompt" or not game_project(row["project"]):
+         return False
+     if row["snapshot"]:
+         return bool(json.loads(row["snapshot"]).get("worktree"))
+@@ -36,7 +37,7 @@
+
+ def independent_change(data, kind, project):
+     marked = bool(data.get('independent'))
+-    if marked and (not project or kind != 'prompt'):
++    if marked and (not game_project(project) or kind != 'prompt'):
+         raise ValueError('Only game implementation prompts can be marked independent')
+     return marked
+
+--- a/codex_queue/projects.py
++++ b/codex_queue/projects.py
+@@ -4,6 +4,13 @@
+ import re
+
+ from . import deploy
++
++
++def game_project(path):
++    if not path:
++        return False
++    directory = Path(path)
++    return directory.parent.name == "games" and directory.parent.parent.name == "roblox-gamemodes"
+
+
+ def game_directories(repository):
+@@ -62,6 +69,7 @@
+     else:
+         entries = {repo: project_name(repo) for repo in repositories()
+                    if (Path(repo) / '.git').is_dir()}
++    scoped = deploy.registered_projects(apps)
+     choices = {}
+     for repo, name in sorted(entries.items(), key=lambda item: item[1].casefold()):
+         root = Path(repo)
+@@ -70,6 +78,9 @@
+                 choices[repo] = name + ' (offline)'
+             continue
+         choices[repo] = name
++        for path, (owner, entry) in scoped.items():
++            if owner == repo:
++                choices[path] = entry['name']
+         for game in game_directories(repo):
+             choices[game] = project_name(game)
+     return choices
+--- a/codex_queue/static/projects.css
++++ b/codex_queue/static/projects.css
+@@ -1,4 +1,8 @@
+ .project-controls { display:flex; gap:6px; min-width:0; }
++.project-link:not([hidden]) {
++  display:inline-flex; align-items:center; align-self:flex-start;
++  min-height:40px; font-size:.9rem; color:var(--accent); font-weight:600;
++}
+ .project-controls select { flex:1 1 auto; min-width:0; }
+ .project-controls [data-project-search]:not([hidden]) {
+   display:grid; place-items:center; padding:0; flex:0 0 44px; min-height:44px;
+--- a/codex_queue/static/projects.js
++++ b/codex_queue/static/projects.js
+@@ -141,6 +141,15 @@
+     if (option) choose(Number(option.dataset.index));
+   });
+   dialog.querySelector('[data-close-search]').addEventListener('click', () => dialog.close());
++  function showProjectLink() {
++    for (const link of select.closest('.field').querySelectorAll('[data-project-link]')) {
++      link.hidden = link.dataset.projectLink !== select.value;
++    }
++  }
++  select.addEventListener('change', showProjectLink);
++  // app.js restores the remembered selection after installing this finder.
++  window.addEventListener('pageshow', showProjectLink);
++  showProjectLink();
+   trigger.hidden = false;
+   trigger.addEventListener('click', open);
+   select.addEventListener('keydown', event => {
+--- a/codex_queue/templates/_project.html
++++ b/codex_queue/templates/_project.html
+@@ -19,5 +19,8 @@
+     </button>
+     {% endif %}
+   </div>
++  {% for path, link in project_links.items() if path in projects %}
++  <a class="project-link" href="{{ link }}" data-project-link="{{ path }}" target="_blank" rel="noopener noreferrer"{% if current != path %} hidden{% endif %}>Open {{ projects[path] }} ↗</a>
++  {% endfor %}
+ </div>
+ {%- endmacro %}
