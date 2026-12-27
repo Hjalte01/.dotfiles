@@ -119,8 +119,14 @@ def home():
 
 @app.get('/<file>')
 def resource(file):
-    check(file in ('app.js','style.css','icon.svg'), 'Not found',404)
+    check(file in ('app.js','book-images.js','press.js','style.css','icon.svg'), 'Not found',404)
     return send_file(PUBLIC/file)
+
+
+@app.get('/fonts/<face>')
+def typeface(face):
+    check(face in books.FACES, 'Not found', 404)
+    return send_file(books.FONTS / (books.FACES[face]+'.ttf'), mimetype='font/ttf')
 
 
 def profile(pid):
@@ -410,6 +416,18 @@ def media(pid,uid,kind):
         manager(pid)
         return send_file(folder/'original',as_attachment=True,download_name=lib.pretty_name(row),
                          mimetype='application/octet-stream')
+    if kind=='leaf':
+        check(not row['video'])
+        # Send smaller copies for page turns. PDFs still use the full view.jpg.
+        with media_job, Image.open(folder/'view.jpg') as image:
+            if max(image.size)<=1280:
+                return send_file(folder/'view.jpg')
+            stream=io.BytesIO()
+            image.draft('RGB',(1280,1280))
+            image.thumbnail((1280,1280),Image.Resampling.LANCZOS)
+            image.save(stream,'JPEG',quality=86)
+            stream.seek(0)
+        return send_file(stream,mimetype='image/jpeg')
     check(kind in ('thumb','view'))
     name='thumb.jpg' if kind=='thumb' else ('view.mp4' if row['video'] else 'view.jpg')
     return send_file(folder/name,conditional=True)
@@ -493,29 +511,75 @@ def draft(pid):
     return doc
 
 
+PHOTO_SIZES = ('auto','small','large','fill')
+TEXT_STYLES = {
+    'font': ('serif','sans','italic'),
+    'align': ('left','center','right'),
+    'size': ('small','normal','large'),
+}
+
+
+def book_text(part, preview):
+    result = dict(title=string(part.get('title'),120,not preview),
+                  text=string(part.get('text'),4000))
+    if 'style' in part:
+        style = part['style']
+        check(isinstance(style,dict) and
+              all(k in TEXT_STYLES and v in TEXT_STYLES[k] for k,v in style.items()),
+              'Invalid text style.')
+        result['style'] = style
+    return result
+
+
+def validate_book(body, allowed, preview=False):
+    """Drafts can have empty fields while the author is typing or moving photos."""
+    check(body.get('lang') in ('da','en') and type(body.get('private')) is bool)
+    sections=body.get('sections')
+    check(isinstance(sections,list) and len(sections)<=250 and (preview or sections),
+          'Keep between 1 and 250 sections.')
+    doc=dict(book_text(body,preview),private=body['private'],lang=body['lang'],sections=[])
+    if 'coverSize' in body:
+        check(body['coverSize'] in PHOTO_SIZES,'Invalid cover size.')
+        doc['coverSize']=body['coverSize']
+    total=0
+    for sec in sections:
+        check(isinstance(sec,dict))
+        part=book_text(sec,preview)
+        ids=sec.get('ids')
+        text_only=sec.get('textOnly',False)
+        check(isinstance(ids,list) and type(text_only) is bool)
+        if text_only:
+            check(ids==[] and (preview or part['text']),'A text section needs writing and no photos.')
+            part['textOnly']=True
+        elif ids:
+            selection(ids)
+            check(all(i in allowed for i in ids),'A photo is missing. Refresh before editing.',409)
+        else:
+            check(preview,'Add a photo or make this a text section.')
+        total+=len(ids)
+        check(total<=500,'Keep each book to 500 photos or fewer.')
+        if 'sizes' in sec:
+            sizes=sec['sizes']
+            check(isinstance(sizes,dict) and sizes.keys()<=set(ids) and
+                  all(size in PHOTO_SIZES for size in sizes.values()),'Invalid photo size.')
+            part['sizes']=sizes
+        doc['sections'].append(dict(part,ids=ids))
+    check(preview or total,'Choose at least one photo for the book.')
+    if 'coverId' in body:
+        check(any(body['coverId'] in s['ids'] for s in doc['sections']), 'Choose a cover from this book.')
+        doc['coverId']=body['coverId']
+    return doc
+
 
 @app.post('/api/<pid>/books')
 def save(pid):
     manager(pid)
     body=data()
-    check(body.get('lang') in ('da','en') and type(body.get('private')) is bool)
-    check(not body['private'] or profile(pid)['password'],'Set a profile password first.')
-    sections=body.get('sections')
-    check(isinstance(sections,list) and 1<=len(sections)<=250,'Keep between 1 and 250 sections.')
-    doc=dict(title=string(body.get('title'),120,True), text=string(body.get('text'),4000),
-             private=body['private'],lang=body['lang'],sections=[])
     with g.db:
         g.db.execute('BEGIN IMMEDIATE')
         allowed={r['id'] for r in listing(pid,'all') if not r['video']}
-        total=0
-        for sec in sections:
-            check(isinstance(sec,dict))
-            ids=selection(sec.get('ids'))
-            check(all(i in allowed for i in ids),'A photo is missing. Refresh before editing.',409)
-            total+=len(ids)
-            doc['sections'].append(dict(title=string(sec.get('title'),120,True),
-                                        text=string(sec.get('text'),4000),ids=ids))
-        check(total<=500,'Keep each book to 500 photos or fewer.')
+        doc=validate_book(body,allowed)
+        check(not doc['private'] or profile(pid)['password'],'Set a profile password first.')
         uid=body.get('id')
         if uid:
             uid=string(uid,32)
@@ -532,6 +596,15 @@ def save(pid):
     return dict(id=uid,version=version)
 
 
+@app.post('/api/<pid>/layout/<paper>')
+def draft_layout(pid,paper):
+    manager(pid)
+    check(paper in ('A4','A5'))
+    allowed={r[0] for r in g.db.execute(
+        'SELECT id FROM photos WHERE profile=? AND deleted IS NULL AND video=0',(pid,))}
+    return books.layout(validate_book(data(),allowed,preview=True),paper)
+
+
 @app.get('/api/<pid>/books/<uid>/<paper>')
 def download_pdf(pid,uid,paper):
     check(paper in ('A4','A5'))
@@ -539,6 +612,8 @@ def download_pdf(pid,uid,paper):
     allowed={r['id'] for r in listing(pid,mode) if not r['video']}
     doc=next((doc for doc in get_books(pid,mode,allowed) if doc['id']==uid),None)
     check(doc,'Book not available.',404)
+    if 'layout' in request.args:
+        return books.layout(doc,paper)
     if 'page' in request.args:
         page=request.args.get('page',type=int)
         check(page is not None and 0<=page<=9999)

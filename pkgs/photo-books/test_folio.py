@@ -1,3 +1,4 @@
+from contextlib import closing
 import io
 import json
 import secrets
@@ -55,7 +56,7 @@ class Folio(unittest.TestCase):
         self.assertEqual(self.client.get(self.url+'/library?mode=trash',headers=wrong).status_code,403)
         self.assertEqual(self.client.post(self.url+'/unlock',headers=other,json={'password':'wrong'}).status_code,403)
         self.assertEqual(self.client.get('/api/'+pid+'/library?mode=all',headers=self.h).status_code,403)
-        for kind in ('thumb','view','original'):
+        for kind in ('thumb','leaf','view','original'):
             r=self.client.get(self.url+'/media/'+self.ids[1]+'/'+kind,headers=wrong)
             self.assertEqual(r.status_code,404)
         self.assertEqual(self.client.post(self.url+'/edit',json={},headers={**self.h,'Origin':'https://else.invalid'}).status_code,403)
@@ -98,6 +99,97 @@ class Folio(unittest.TestCase):
         doc.update(saved.json)
         self.assertEqual(self.post('/books',**doc).status_code,200)
         self.assertEqual(self.post('/books',**doc).status_code,409)
+
+    def test_book_formatting_and_text_section_privacy(self):
+        a,b,c=self.ids
+        essay=dict(title='Prologue',text='Our first day',textOnly=True,ids=[],
+                   style=dict(font='italic',align='center',size='large'))
+        photos=dict(title='Coast',text='Dusk',ids=[a,b],sizes={a:'large',b:'small'})
+        hidden=dict(title='Private chapter',text='Private notes',ids=[c],sizes={c:'fill'})
+        doc=dict(title='Summer',text='By the sea',lang='en',private=False,
+                 style=dict(font='sans'),coverSize='fill',coverId=c,sections=[essay,photos,hidden])
+        saved=self.post('/books',**doc)
+        self.assertEqual(saved.status_code,200)
+        library=self.url+'/library'
+        all_books=self.client.get(library+'?mode=all',headers=self.h).json['books']
+        self.assertEqual(all_books,[dict(doc,**saved.json)])
+        family=self.client.get(library,headers=self.admin).json['books'][0]
+        self.assertEqual(family['sections'],[essay,dict(photos,ids=[a],sizes={a:'large'})])
+        self.assertNotIn(b,str(family))
+        self.assertNotIn(c,str(family))
+        path=self.url+'/books/'+saved.json['id']+'/A4?layout=1'
+        view=self.client.get(path,headers=self.admin).json
+        self.assertEqual(view['pages'][0]['photos'][0]['id'],a)
+        self.assertNotIn(c,str(view))
+        self.assertNotIn('Private notes',str(view))
+        self.assertEqual(self.client.get(path+'&mode=all',headers=self.admin).status_code,403)
+        self.assertEqual(self.client.post(self.url+'/layout/A4',json=doc,headers=self.admin).status_code,403)
+        self.post('/edit',ids=[a],action='delete')
+        self.assertEqual(self.client.get(library,headers=self.admin).json['books'],[])
+        self.assertEqual(lib.purge(time.time()+lib.MONTH+1),1)
+        with closing(lib.connect()) as db:
+            row=db.execute('SELECT document,version FROM books WHERE id=?',(saved.json['id'],)).fetchone()
+            self.assertNotIn(a,row['document'])
+            self.assertEqual(row['version'],2)
+
+    def test_book_layout_validation(self):
+        a,b,_=self.ids
+        section=dict(title='Morning',text='Breakfast',ids=[a])
+        doc=dict(title='Trip',text='',lang='en',private=True,sections=[section])
+        for invalid in [dict(style={'size':'giant'}),dict(coverSize='giant'),dict(coverId=b),dict(style=None),
+                        dict(style={'test':'value'}),dict(sections=[])]:
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.post('/books',**dict(doc,**invalid)).status_code,400)
+        for invalid in [dict(style={'font':'unknown'}),dict(sizes={a:'giant'}),dict(sizes={b:'large'}),
+                        dict(ids=[]),dict(textOnly=True),dict(ids=[],textOnly=True,text='   '),
+                        dict(textOnly='yes')]:
+            with self.subTest(invalid=invalid):
+                body=dict(doc,sections=[section,dict(section,**invalid)])
+                self.assertEqual(self.post('/books',**body).status_code,400)
+        essay=dict(section,ids=[],textOnly=True)
+        self.assertEqual(self.post('/books',**dict(doc,sections=[essay])).status_code,400)
+        draft=dict(doc,title='',sections=[dict(essay,title='',text=''),dict(section,ids=[])])
+        self.assertEqual(server.validate_book(draft,set(),preview=True),draft)
+        self.assertEqual(server.validate_book(dict(draft,sections=[]),set(),preview=True)['sections'],[])
+        self.assertEqual(self.post('/layout/A4',**draft).status_code,200)
+        missing=dict(section,ids=['x'*32])
+        self.assertEqual(self.post('/layout/A4',**dict(draft,sections=[missing])).status_code,409)
+
+    def test_edit_reader_and_print_share_layout(self):
+        a,b,c=self.ids
+        for uid,width in [(a,1600),(b,1800)]:
+            Image.new('RGB',(width,1000),'navy').save(lib.ROOT/'media'/uid/'view.jpg')
+        doc=dict(title='På tur',text='\n'.join('Dag '+str(i) for i in range(10)),
+                 private=True,lang='da',coverId=c,coverSize='fill',sections=[
+                     dict(title='Havet',text='August',ids=[a,b,c],sizes={c:'large'}),
+                     dict(title='Aften',text='Lang tekst. '*300+'Godnat',textOnly=True,ids=[],
+                          style=dict(font='italic',size='large',align='center'))])
+        saved=self.post('/books',**doc).json
+        for paper in ['A5','A4']:
+            path=self.url+'/books/'+saved['id']+'/'+paper+'?mode=all'
+            with patch.object(books,'pdf',side_effect=AssertionError('Layout generated a PDF')):
+                draft=self.post('/layout/'+paper,**doc).json
+                self.assertEqual(self.client.get(path+'&layout=1',headers=self.h).json,draft)
+            pages=draft['pages']
+            pdf=PdfReader(io.BytesIO(self.client.get(path,headers=self.h).data))
+            self.assertEqual(len(pdf.pages),len(pages))
+            self.assertEqual(pages[0]['photos'][0]['id'],c)
+            self.assertTrue(pages[0]['photos'][0]['fill'])
+            self.assertIn('Dag 9',pdf.pages[1].extract_text())
+            self.assertIn('Godnat',pdf.pages[-1].extract_text())
+            self.assertEqual(pages[-1]['lines'][-1]['font'],'Italic')
+            self.assertEqual([p['id'] for p in pages[2]['photos']],[a,b])
+            self.assertAlmostEqual(*[p['w'] for p in pages[2]['photos']])
+            for page,printed in zip(pages,pdf.pages):
+                self.assertEqual(len(page['photos']),len(printed.images))
+                for photo in page['photos']:
+                    self.assertGreater(photo['w'],0)
+                    self.assertGreater(photo['h'],0)
+                    self.assertLessEqual(photo['y']+photo['h'],draft['height'])
+                self.assertTrue(all(0<line['y']<draft['height'] for line in page['lines']))
+        res=self.client.get(self.url+'/media/'+a+'/leaf',headers=self.h)
+        self.assertEqual(Image.open(io.BytesIO(res.data)).size,(1280,800))
+        self.assertIn('no-store',res.headers['Cache-Control'])
 
     def test_portable_copy(self):
         self.post('/edit',ids=self.ids[:1],action='delete')
@@ -189,7 +281,6 @@ class Folio(unittest.TestCase):
         self.assertEqual([r['folder'] for r in rows],['Cabin','Manual',''])
 
     def test_faces_and_search_are_profile_private(self):
-        from contextlib import closing
         person=lib.ident()
         face=lib.ident()
         with closing(lib.connect()) as db,db:

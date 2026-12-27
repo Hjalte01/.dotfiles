@@ -264,8 +264,12 @@ def purge(now):
             return 0
         for row in db.execute('SELECT id,document FROM books').fetchall():
             doc = json.loads(row['document'])
+            if doc.get('coverId') in expired:
+                del doc['coverId']
             for section in doc['sections']:
                 section['ids'] = [i for i in section['ids'] if i not in expired]
+                if 'sizes' in section:
+                    section['sizes'] = {i:v for i,v in section['sizes'].items() if i not in expired}
             if json.dumps(doc) != row['document']:
                 db.execute('UPDATE books SET document=?,version=version+1 WHERE id=?', (json.dumps(doc),row['id']))
         for uid in expired:

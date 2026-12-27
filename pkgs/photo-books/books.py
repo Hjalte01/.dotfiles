@@ -1,6 +1,8 @@
 """Trip drafts and a print layout shared by both paper sizes."""
 from collections import defaultdict, Counter
 import datetime as dt
+from functools import lru_cache
+from PIL import Image
 import io
 import os
 from pathlib import Path
@@ -16,7 +18,9 @@ import library
 from library import location
 
 FONTS = Path(os.environ["PHOTO_FONTS"])
-for name, font in [('Text','DejaVuSans'), ('Title','DejaVuSerif'), ('Label','DejaVuSans-Bold')]:
+FACES = {'Text':'DejaVuSans', 'Title':'DejaVuSerif', 'Italic':'DejaVuSerif-Italic',
+         'Label':'DejaVuSans-Bold'}
+for name, font in FACES.items():
     pdfmetrics.registerFont(TTFont(name, FONTS / (font + '.ttf')))
 rendering = threading.Lock()
 
@@ -84,113 +88,262 @@ def visible(document, permitted):
     sections = []
     for section in document['sections']:
         ids = [i for i in section['ids'] if i in permitted]
-        if ids:
-            sections.append(dict(section,ids=ids))
-    return dict(document,sections=sections) if sections else None
+        # A photo chapter whose images were filtered out must not reveal its prose.
+        if not ids and not section.get('textOnly'):
+            continue
+        part = dict(section,ids=ids)
+        if 'sizes' in part:
+            part['sizes'] = {i:part['sizes'][i] for i in ids if i in part['sizes']}
+        sections.append(part)
+    if any(s['ids'] for s in sections):
+        result = dict(document,sections=sections)
+        if result.get('coverId') not in permitted:
+            result.pop('coverId',None)
+        return result
+    return None
 
 
 def lines(text, font, size, width):
+    """Wrap once in print points, including unbroken words and paragraph breaks."""
+    space = pdfmetrics.stringWidth(' ', font, size)
     for paragraph in text.split('\n'):
-        current = ''
+        current, used = '', 0
         for word in paragraph.split():
-            if current and pdfmetrics.stringWidth(current+' '+word,font,size)>width:
+            length = pdfmetrics.stringWidth(word, font, size)
+            if current and used + space + length > width:
                 yield current
-                current = ''
-            for char in (' ' if current else '') + word:
-                if pdfmetrics.stringWidth(current+char,font,size)>width:
-                    yield current
-                    current = ''
-                current += char
+                current, used = '', 0
+            if length > width:
+                for char in word:
+                    advance = pdfmetrics.stringWidth(char, font, size)
+                    if used + advance > width:
+                        yield current
+                        current, used = '', 0
+                    current += char
+                    used += advance
+            else:
+                if current:
+                    current += ' '
+                    used += space
+                current += word
+                used += length
         yield current
 
 
-def pdf(doc, paper):
+@lru_cache(maxsize=2048)
+def ratio(path):
+    # Derivatives are immutable. Only read their headers, never decode a whole book.
+    with Image.open(path) as image:
+        return image.width / image.height
+
+
+def view(uid):
+    return library.ROOT / 'media' / uid / 'view.jpg'
+
+
+PINE, INK, GOLD, PAPER = '#193F36', '#263A34', '#BC9358', '#FFFEFA'
+W, H = A5
+MARGIN = 32
+WIDTH = W - 2 * MARGIN
+
+
+def sheet(index, background=PAPER):
+    return dict(section=index, background=background, marks=[], lines=[], photos=[])
+
+
+def rule(page, x, y, width, height=.7, color=GOLD):
+    page['marks'].append(dict(x=x, y=y, w=width, h=height, color=color))
+
+
+def label(page, value, y, font, size, color, align='left', field='', margin=MARGIN):
+    width = pdfmetrics.stringWidth(value, font, size)
+    x = {'left':margin, 'right':W-margin-width, 'center':(W-width)/2}[align]
+    page['lines'].append(dict(x=x, y=y, value=value, font=font, size=size, color=color, field=field))
+
+
+def frame(page, uid, top, bottom, size):
+    width = WIDTH
+    height = bottom - top
+    if size != 'fill':
+        aspect = ratio(view(uid))
+        if size == 'large':
+            width += 18
+            height += 12
+        width = min(width, height * aspect)
+        if size == 'small':
+            width *= .72
+        height = width / aspect
+    page['photos'].append(dict(id=uid, x=(W-width)/2, y=(top+bottom-height)/2,
+                               w=width, h=height, fill=size=='fill'))
+
+
+def typography(part, cover=False):
+    style = part.get('style', {})
+    align = style.get('align', 'center' if cover else 'left')
+    face = {'sans':'Text', 'serif':'Title', 'italic':'Italic'}[style.get('font','serif')]
+    size = {'small':9.5, 'normal':11, 'large':13}[style.get('size','normal')]
+    return align, face, size
+
+
+def cover_page(doc):
+    page = sheet(-1, PINE)
+    for x in (13, W-13):
+        rule(page, x, 13, .55, H-26)
+    for y in (13, H-13):
+        rule(page, 13, y, W-26, .55)
+    kind = 'F O T O B O G' if doc['lang']=='da' else 'P H O T O   B O O K'
+    label(page, kind, 50, 'Label', 8, '#E7CA93', 'center')
+    align, face, size = typography(doc, True)
+    # Reserve room for a photograph even with a long title.
+    for title_size in (29, 25, 21, 17, 14):
+        title = list(lines(doc['title'].replace('\n',' '), 'Title', title_size, WIDTH))
+        if len(title) * title_size <= 105:
+            break
+    y = 69
+    for line in title:
+        label(page, line, y + title_size, 'Title', title_size, PAPER, align, 'title')
+        y += title_size * 1.22
+    intro = list(lines(doc['text'], face, size, WIDTH-12)) if doc['text'] else []
+    lead = size*1.52
+    bottom = H-49-min(len(intro),5)*lead
+    uid = doc.get('coverId') or next((s['ids'][0] for s in doc['sections'] if s['ids']), None)
+    if uid:
+        frame(page, uid, y+21, bottom-16, doc.get('coverSize','auto'))
+    for i, line in enumerate(intro[:5]):
+        label(page, line, bottom+size+i*lead, face, size, '#F5EFDF', align, 'text', MARGIN+6)
+    rule(page, W/2-13, H-32, 26, 1)
+    return page, intro[5:]
+
+
+def layout(doc, paper):
+    """One top-down display list for the editable SVG, reader, JPEG and PDF."""
+    cover, overflow = cover_page(doc)
+    pages = [cover]
+    da = doc['lang']=='da'
+
+    def next_page(index):
+        page = sheet(index)
+        pages.append(page)
+        if index < 0:
+            chapter = 'I N D L E D N I N G' if da else 'I N T R O D U C T I O N'
+        else:
+            chapter = ('K A P I T E L' if da else 'C H A P T E R') + f'    {index+1:02d}'
+        label(page, chapter, 35, 'Label', 7.6, PINE)
+        rule(page, MARGIN, 45, 28, 1.2)
+        side = 'left' if len(pages)%2==0 else 'right'
+        label(page, f'{len(pages):02d}', H-23, 'Text', 8, '#596860', side)
+        return page
+
+    for index, part in enumerate([doc, *doc['sections']], -1):
+        if index < 0 and not overflow:
+            continue
+        page = next_page(index)
+        align, face, size = typography(part, index < 0)
+        heading = [] if index < 0 else list(lines(part['title'],'Title',21,WIDTH))
+        body = overflow if index < 0 else list(lines(part['text'],face,size,WIDTH)) if part['text'] else []
+        ids = [] if index < 0 else part['ids']
+        sizes = part.get('sizes', {})
+        bottom = H-44
+        y = 60
+        if not ids:
+            # Give a short piece of prose space to stand on its own.
+            y += max(0, (bottom-y-len(heading)*27-len(body)*size*1.52-14)*.36)
+        for block, field, font, pt, lead in [(heading,'title','Title',21,27),
+                                             (body,'text',face,size,size*1.52)]:
+            for line in block:
+                if y+lead > bottom:
+                    page, y = next_page(index), 60
+                label(page, line, y+pt, font, pt, PINE if field=='title' else INK, align, field)
+                y += lead
+            if block:
+                y += 10
+
+        i = 0
+        while i < len(ids):
+            if bottom-y < 166:
+                page, y = next_page(index), 60
+            pair = ids[i:i+2]
+            # Landscape pairs share a page. Portraits and large frames stand alone.
+            double = (len(pair)==2 and bottom-y >= 355 and
+                      all(sizes.get(uid)=='small' or
+                          (sizes.get(uid,'auto')=='auto' and ratio(view(uid)) >= 1.1)
+                          for uid in pair))
+            slots = 2 if double else 1
+            # Share a common edge even for two different landscape ratios.
+            if double:
+                weights = [1/ratio(view(uid)) for uid in pair]
+                common = min(WIDTH, (bottom-y-14)/sum(weights))
+                heights = [common*r for r in weights]
+                top = (bottom+y-sum(heights)-14)/2
+            else:
+                heights, top = [bottom-y], y
+            for j, uid in enumerate(pair[:slots]):
+                frame(page, uid, top, top+heights[j], sizes.get(uid,'auto'))
+                top += heights[j]+14
+            i += slots
+            if i < len(ids):
+                page, y = next_page(index), 60
+
+    # A4 and A5 have slightly different aspect ratios due to millimetre rounding.
+    width, height = A4 if paper=='A4' else A5
+    return dict(width=W, height=W*height/width, pages=pages)
+
+
+def draw_page(c, page, height):
+    def color(value):
+        c.setFillColor(colors.HexColor(value))
+
+    color(page['background'])
+    c.rect(0, 0, W, height, stroke=0, fill=1)
+    for r in page['marks']:
+        color(r['color'])
+        c.rect(r['x'], height-r['y']-r['h'], r['w'], r['h'], stroke=0, fill=1)
+    for line in page['lines']:
+        color(line['color'])
+        c.setFont(line['font'], line['size'])
+        c.drawString(line['x'], height-line['y'], line['value'])
+    for photo in page['photos']:
+        path = view(photo['id'])
+        x, w, h = photo['x'], photo['w'], photo['h']
+        y = height-photo['y']-h
+        c.saveState()
+        if photo['fill']:
+            clip = c.beginPath()
+            clip.rect(x, y, w, h)
+            c.clipPath(clip, stroke=0)
+            aspect = ratio(path)
+            fw, fh = max(w, h*aspect), max(h, w/aspect)
+            x, y = x+(w-fw)/2, y+(h-fh)/2
+            w, h = fw, fh
+        c.drawImage(str(path), x, y, w, h)
+        c.restoreState()
+    c.showPage()
+
+
+def pdf(doc, paper, plan=None):
+    plan = plan or layout(doc, paper)
+    size = A5 if paper == 'A5' else A4
+    out = io.BytesIO()
     with rendering:
-        return print_book(doc, paper)
+        c = Canvas(out, pagesize=size, pageCompression=1)
+        c.setTitle(doc['title'])
+        c.setAuthor('Folio')
+        for page in plan['pages']:
+            c.scale(size[0]/W, size[0]/W)
+            draw_page(c, page, plan['height'])
+        c.save()
+    out.seek(0)
+    return out
 
 
 def preview(doc, paper, page):
-    # The PDF and screen use exactly the same line breaks and pagination.
-    with rendering:
-        pdf_stream, pages = print_book(doc,paper,page)
-    if not 1<=page<=pages:
-        return None,pages
+    plan = layout(doc, paper)
+    total = len(plan['pages'])
+    if not 1<=page<=total:
+        return None,total
+    plan['pages'] = [plan['pages'][page-1]]
+    stream = pdf(doc, paper, plan)
     result=subprocess.run(['pdftoppm','-singlefile','-jpeg','-jpegopt','quality=90',
-                           '-scale-to','1440','-f',str(page),'-l',str(page),'-'],
-                          input=pdf_stream.getvalue(),capture_output=True,check=True,timeout=25)
-    return io.BytesIO(result.stdout),pages
-
-
-def print_book(doc, paper, page=None):
-    # Work in A5 points and scale everything, margins included, for A4.
-    out = io.BytesIO()
-    size = A5 if paper == 'A5' else A4
-    w, h = A5
-    scale = min(size[0]/w, size[1]/h)
-    c = Canvas(out, pagesize=size, pageCompression=1)
-    c.setTitle(doc['title'])
-    c.setAuthor('Folio')
-    margin, width = 34, w-68
-    green, ink, faint = '#23584E', '#192F29', '#68746F'
-    da = doc['lang'] == 'da'
-
-    def label(x,y,string, font='Text', sz=10, color=ink):
-        c.setFillColor(colors.HexColor(color))
-        c.setFont(font,sz)
-        c.drawString(x,y,string)
-
-    def start(kind):
-        c.scale(scale,scale)
-        c.setFillColor(colors.HexColor('#FCFBF6'))
-        c.rect(0,0,w,h,stroke=0,fill=1)
-        label(margin,h-36,kind, 'Label',8,green)
-        c.setStrokeColor(colors.HexColor('#D1D8CC'))
-        c.line(margin,43,w-margin,43)
-        label(margin,26,'F O L I O', 'Label',7,faint)
-        label(w-margin-19,26,'%02d'%c.getPageNumber(),'Text',8,faint)
-        return h-66
-
-    def writing(title, text, kind, cover):
-        y = start(kind)
-        for part,font,sz,lead in [(title,'Title',24 if cover else 19,30 if cover else 24),(text,'Text',10,15)]:
-            if not part:
-                continue
-            for line in lines(part,font,sz,width):
-                if y < 62:
-                    c.showPage()
-                    y=start(kind)
-                label(margin,y,line,font,sz)
-                y-=lead
-            y-=6
-        if y < 200:
-            c.showPage()
-            y=start(kind)
-        return y
-
-    def photo(uid,y,extent):
-        if page is not None and c.getPageNumber()!=page:
-            return
-        # View copies are orientation-correct, large and contain no EXIF.
-        c.drawImage(str(library.ROOT/'media'/uid/'view.jpg'), margin,y,width,extent,
-                    preserveAspectRatio=True, anchor='c')
-
-    sections = doc['sections']
-    top = writing(doc['title'],doc['text'],'F O T O B O G' if da else 'P H O T O   B O O K',True)
-    photo(sections[0]['ids'][0],57,top-57)
-    c.showPage()
-    for index,section in enumerate(sections,1):
-        header = ('K A P I T E L' if da else 'C H A P T E R') + f'    /    {index:02d}'
-        top = writing(section['title'],section['text'],header,False)
-        ids = section['ids'][:]
-        while ids:
-            count = 2 if len(ids)>1 and top>345 else 1
-            slot = (top-57-(count-1)*12)/count
-            for i in range(count):
-                photo(ids.pop(0),top-slot-i*(slot+12),slot)
-            c.showPage()
-            if ids:
-                top = start(header)
-    pages = c.getPageNumber()-1
-    c.save()
-    out.seek(0)
-    return out if page is None else (out,pages)
+                           '-scale-to','1440','-'],
+                          input=stream.getvalue(),capture_output=True,check=True,timeout=25)
+    return io.BytesIO(result.stdout),total

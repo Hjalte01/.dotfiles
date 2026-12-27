@@ -25,8 +25,8 @@ function notify(text){
 }
 function report(err){if(!(err instanceof Stale))notify(err.message||'Try again.');}
 class Stale extends Error {}
-async function api(url,body,blob=false,leaving=false){
-  const start=epoch, headers={'X-Folio':'1'},opts={headers,credentials:'same-origin',cache:'no-store'};
+async function api(url,body,blob=false,leaving=false,signal){
+  const start=epoch, headers={'X-Folio':'1'},opts={headers,signal,credentials:'same-origin',cache:'no-store'};
   if(token)headers['X-Album-Session']=token;
   if(body!==undefined){
     opts.method='POST';
@@ -89,7 +89,7 @@ function free(full=false){
   for(const [key,url] of urls)if(full||!key.endsWith('thumb')){
     URL.revokeObjectURL(url);urls.delete(key);
   }
-  if(full){epoch++;pending.clear();}
+  if(full){epoch++;pending.clear();press.close();}
 }
 function closeModal(){
   clearInterval(timer);timer=null;
@@ -149,6 +149,7 @@ function filters(){
   return token && page!=='trash'?'<div class="modes">'+[['all','All'],['family','Family friendly'],['private',lockIcon+' Private only']].map(([m,t])=>button('mode:'+m,t,m===mode?'active':'')).join('')+'</div>':'';
 }
 function render(){
+  if(page!=='books'||!book)press.close();
   header();observer.disconnect();waiting.length=0;tray.innerHTML='';
   if(page==='books')renderBooks();
   else if(page==='folders')renderFolders();
@@ -455,9 +456,9 @@ let pendingIds=[];
 
 
 function renderBooks(){
-  if(book){editing?editor():reader();return;}
+  if(book)return press.open();
   main.innerHTML=heading('Photo books',me.name+'  /  '+count(catalog.books.length,'book'),filters()+(token?button('newbook','＋ New book','primary'):''))+
-    (catalog.books.length?'<div class="cards">'+catalog.books.map((b,i)=>button('read:'+i,thumb(b.sections[0].ids[0])+
+    (catalog.books.length?'<div class="cards">'+catalog.books.map((b,i)=>button('read:'+i,thumb(b.coverId||b.sections.find(s=>s.ids.length).ids[0])+
       '<strong>'+esc(b.title)+'</strong><small>'+status(b)+' · '+count(b.sections.length,'section')+'</small>','card book')).join('')+'</div>':
     empty(token?'Choose a trip below or select your own photos from the timeline.':'No family books in this profile.'))+
     (token?'<div class="heading"><div><p class="eyebrow">From dates and places</p><h2>Suggested trips</h2></div>'+langMenu()+'</div><div class="cards">'+
@@ -468,73 +469,6 @@ function renderBooks(){
         ' · '+ids.length+'</small>','card');
     }).join('')+'</div>':'');
 }
-function pdfMenu(){
-  return '<select aria-label="Paper size" id="paper"><option>A4</option><option>A5</option></select>'+button('pdf','Download PDF','primary');
-}
-let pressNumber=1,pressMode='auto',pressCount=0,pressSequence=0;
-const narrow=matchMedia('(max-width: 700px)');
-function reader(){
-  main.innerHTML='<div class="row spread readerbar">'+button('backbooks','‹ Books')+'<div class="row">'+
-    (token?button('editor','Edit book')+button('deletebook:'+book.id,'Delete book','danger'):'')+pdfMenu()+'</div></div>'+
-    '<article class="press"><div class="row spread"><h2>'+esc(book.title)+'</h2><div class="row">'+
-    '<small>'+status(book)+'</small><select id="spreads" aria-label="Page layout">'+
-    option('auto','Auto layout',pressMode==='auto')+option('one','Single page',pressMode==='one')+
-    option('two','Two pages',pressMode==='two')+'</select></div></div>'+
-    '<div id="leaves" aria-label="Printed pages"><p>Preparing print preview…</p></div>'+
-    '<div class="turns">'+button('previousSpread','‹','round','aria-label="Previous pages"')+
-    '<output id="pageNo" aria-live="polite"></output><input type="range" min="1" value="1" aria-label="Go to page" id="bookPage">'+
-    button('nextSpread','›','round','aria-label="Next pages"')+'</div></article>';
-  loadPages().catch(report);
-}
-async function loadPages(){
-  const seq=++pressSequence,panel=$('#leaves'),paper=$('#paper').value;
-  const prefix=base()+'/books/'+book.id+'/'+paper+'?mode='+mode+'&page=';
-  const pages=await api(prefix+0);
-  if(!panel.isConnected||seq!==pressSequence)return;
-  pressCount=pages.pages;
-  const two=pressMode==='two'||(pressMode==='auto'&&!narrow.matches);
-  const groups=[[1]];
-  for(let i=2;i<=pressCount;i+=two?2:1)groups.push(two&&i<pressCount?[i,i+1]:[i]);
-  panel.className=two?'paired':'single';
-  panel.innerHTML=groups.map(pair=>{
-    const leaves=pair.map(n=>button('zoompage:'+n,
-      '<img alt="Printed page '+n+'" data-pic="'+book.id+'-'+book.version+'-'+mode+'-'+paper+'-'+n+'" data-kind="page" data-resource="'+prefix+n+'">',
-      'leaf','aria-label="Enlarge page '+n+'"')).join('');
-    return '<div class="spreadpage" data-from="'+pair[0]+'" data-to="'+pair.at(-1)+'"><div class="binding '+(pair.length===2?'open':'cover')+'">'+leaves+'</div></div>';
-  }).join('');
-  $('#bookPage').max=pressCount;
-  panel.addEventListener('scroll',()=>requestAnimationFrame(updateSpread),{passive:true});
-  const target=groups.findIndex(pair=>pair.includes(pressNumber));
-  panel.scrollLeft=Math.max(0,target)*panel.clientWidth;
-  updateSpread();observe();
-}
-function updateSpread(){
-  const panel=$('#leaves');
-  if(!panel?.firstElementChild?.dataset.from)return;
-  const index=Math.max(0,Math.min(panel.childElementCount-1,Math.round(panel.scrollLeft/panel.clientWidth)));
-  const {from,to}=panel.children[index].dataset;
-  pressNumber=+from;
-  $('#pageNo').textContent=(from===to?from:from+'–'+to)+' / '+pressCount;
-  $('#bookPage').value=from;
-  $('[data-act=previousSpread]').disabled=index===0;
-  $('[data-act=nextSpread]').disabled=index===panel.childElementCount-1;
-}
-function turn(by,n){
-  const panel=$('#leaves');
-  if(!panel)return;
-  const target=n?[...panel.children].findIndex(x=>+x.dataset.from<=n&&n<=+x.dataset.to):
-    Math.round(panel.scrollLeft/panel.clientWidth)+by;
-  panel.scrollTo({left:target*panel.clientWidth,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
-}
-function enlarge(n){
-  const src=$('[data-act="zoompage:'+n+'"] img')?.src;
-  if(src)dialog('Page '+n+' of '+pressCount,'<img class="enlarged" src="'+esc(src)+'" alt="Page '+n+'">','wide');
-}
-let resizing;
-window.addEventListener('resize',()=>{
-  clearTimeout(resizing);
-  resizing=setTimeout(()=>{if($('#leaves'))loadPages().catch(report);},160);
-});
 function requestDeleteBook(id){
   const doc=catalog.books.find(b=>b.id===id);
   dialog('Delete book?','<p>“'+esc(doc.title)+'” will stay in Recently deleted for 30 days. All original photos stay in your library.</p>'+
@@ -553,66 +487,35 @@ function deletedBooks(){
 
 
 function setBook(value,edit,replace=false){
-  if(value?.id!==book?.id)pressNumber=1;
   $('#notices').textContent='';
   closeModal();book=value;editing=edit;page='books';selected.clear();selecting=false;
   window.scrollTo(0,0);render();route(replace);
 }
 async function draft(ids){
-  const pictures=ids.filter(i=>!items.get(i).video);
+  const pictures=[...new Set(ids.filter(i=>!items.get(i).video))];
   if(!pictures.length)throw new Error('Choose at least one still photo.');
   if(pictures.length>500)throw new Error('Choose up to 500 photos per book.');
   const doc=await api(base()+'/draft',{ids:pictures,lang});
+  if(doc.sections.length>250)throw new Error('Choose photos from up to 250 dates per book.');
   setBook(doc,true,!!history.state?.layer||editing);
   if(pictures.length<ids.length)notify('Videos stay in the timeline.');
 }
-function editor(){
-  main.innerHTML='<div class="row spread editnav">'+button('discard','‹ Cancel')+'<div class="row">'+
-    (!book.id?langMenu():'')+button('savebook','Save book','primary')+'</div></div>'+
-    '<div class="editbook"><p class="eyebrow">Cover · '+(book.lang==='da'?'Dansk':'English')+'</p>'+
-    '<label>Title<input id="btitle" maxlength="120" value="'+esc(book.title)+'"></label>'+
-    '<label>Introduction<textarea id="btext" maxlength="4000">'+esc(book.text)+'</textarea></label>'+
-    (me.locked?'<label class="row"><input type="checkbox" id="bprivate"'+flag(book.private)+'> Keep this book private</label>':'')+
-    '<p class="hint">A family book shares its title, text and captions. Private photos stay hidden. Empty chapters are skipped in the family view.</p>'+
-    book.sections.map((s,i)=>'<section class="chapter"><div class="row spread"><b>Section '+(i+1)+'</b><div class="row">'+
-      button('secup:'+i,'↑','','aria-label="Move section up"')+button('secdown:'+i,'↓','','aria-label="Move section down"')+
-      button('drop:'+i,'Remove section','danger')+'</div></div><label>Heading<input data-chapter="'+i+'" maxlength="120" value="'+esc(s.title)+'"></label>'+
-      '<label>Note<textarea data-note="'+i+'" maxlength="4000">'+esc(s.text)+'</textarea></label>'+
-      '<div class="editgrid">'+s.ids.map((id,j)=>'<div>'+thumb(id)+'<div class="row">'+
-        button('earlier:'+i+'-'+j,'‹','','aria-label="Earlier"')+button('later:'+i+'-'+j,'›','','aria-label="Later"')+
-        button('omit:'+i+'-'+j,'×','','aria-label="Remove photo"')+'</div></div>').join('')+'</div>'+
-      button('insert:'+i,'＋ Add photos')+'</section>').join('')+
-    button('addsec','＋ Add section')+'</div>';
-}
-function syncBook(){
-  book.title=$('#btitle').value;book.text=$('#btext').value;book.private=!!$('#bprivate')?.checked;
-  for(const node of $$('[data-chapter]'))book.sections[node.dataset.chapter].title=node.value;
-  for(const node of $$('[data-note]'))book.sections[node.dataset.note].text=node.value;
-}
-function rearrange(a,param){
-  syncBook();
-  const [i,j]=param.split('-').map(Number),sec=book.sections[i];
-  const swap=(arr,k,step)=>{if(arr[k+step]!==undefined)[arr[k],arr[k+step]]=[arr[k+step],arr[k]];};
-  if(a==='secup'||a==='secdown')swap(book.sections,i,a==='secup'?-1:1);
-  if(a==='earlier'||a==='later')swap(sec.ids,j,a==='earlier'?-1:1);
-  if(a==='omit')sec.ids.splice(j,1);
-  if(a==='drop')book.sections.splice(i,1);
-  if(a==='addsec')book.sections.push({title:'',text:'',ids:[]});
-  editor();observe();
-  if(a==='addsec')$('.chapter:last-of-type')?.scrollIntoView();
-}
 async function saveBook(){
-  syncBook();
-  if(!book.title.trim()||!book.sections.length||book.sections.some(s=>!s.title.trim()||!s.ids.length))
-    throw new Error('Give the book and each section a title. Each section needs a photo.');
+  if(!book.title.trim()||!book.sections.some(s=>s.ids.length)||book.sections.some(s=>!s.title.trim()||
+     (s.textOnly?!s.text.trim():!s.ids.length)))
+    throw new Error('Add a title to every section, writing to text sections and at least one photo to each photo section. The book needs a title and a photo.');
   if(!book.private && !confirm('Share the book text and family-friendly photos with approved family accounts?'))return;
-  const result=await api(base()+'/books',book);
-  mode='all';editing=false;book=null;
-  await load();setBook(catalog.books.find(b=>b.id===result.id),false,true);
-  notify('Book saved.');
+  const studio=$('.press');
+  studio.inert=true;
+  try{
+    const result=await api(base()+'/books',book);
+    mode='all';
+    await load(false);
+    setBook(catalog.books.find(b=>b.id===result.id),false,true);
+    notify('Book saved.');
+  }finally{studio.inert=false;}
 }
 function choose(section){
-  if(editing)syncBook();
   const listed=new Set(section>=0?book.sections[section].ids:[]);
   const choices=catalog.items.filter(p=>!p.video&&!listed.has(p.id)).reverse();
   if(!choices.length)return dialog('Choose photos',empty('No other photos in this view.'));
@@ -737,7 +640,7 @@ async function submit(form){
     const ids=fd.getAll('photos'),sec=Number(form.dataset.sec);
     if(!ids.length)throw new Error('Choose at least one photo.');
     if(sec<0)return draft(ids);
-    book.sections[sec].ids.push(...ids);closeModal();editor();observe();
+    press.insert(sec,ids);closeModal();
   }
 }
 function message(e){
@@ -825,28 +728,25 @@ async function click(el){
     case 'recover':return change('restore',null,[id]);
     case 'move':return dialog('Move to folder','<form data-form="move"><label>Folder name<input name="folder" list="folders" maxlength="120" placeholder="Leave empty to unfile"></label>'+
       folderList()+'<button class="primary">Move selected</button></form>');
-    case 'nextSpread':return turn(1);
-    case 'previousSpread':return turn(-1);
-    case 'zoompage':return enlarge(k);
     case 'deletebook':return requestDeleteBook(k);
     case 'removeBook':return bookAction(k,false);
     case 'restoreBook':return bookAction(k,true);
     case 'read':return setBook(catalog.books[Number(k)],false);
     case 'backbooks':return setBook(null,false);
     case 'discard':
-      if(confirm('Discard unsaved changes?'))setBook(null,false);return;
+      if(confirm('Discard unsaved changes?'))setBook(catalog.books.find(b=>b.id===book.id),false,true);return;
     case 'editor':{
-      const uid=book.id;mode='all';book=null;await load();
-      return setBook(structuredClone(catalog.books.find(b=>b.id===uid)),true);
+      const current=book, data=await api(base()+'/library?mode=all');
+      if(current!==book)return;
+      const full=data.books.find(b=>b.id===current.id);
+      if(!full)throw new Error('Book no longer available.');
+      mode='all';catalog=data;items=new Map(data.items.map(x=>[x.id,x]));
+      return setBook(structuredClone(full),true);
     }
     case 'newbook':choose(-1);route();return;
     case 'insert':return choose(Number(k));
     case 'make':return draft([...selected]);
     case 'trip':return draft(catalog.trips[Number(k)]);
-    case 'bookimg':{
-      const [i,j]=k.split('-').map(Number);
-      return show(book.sections[i].ids.map(uid=>items.get(uid)),j);
-    }
     case 'savebook':return saveBook();
     case 'pdf':{
       const paper=$('#paper').value;
@@ -854,15 +754,20 @@ async function click(el){
       const blob=await api(base()+'/books/'+book.id+'/'+paper+'?mode='+mode,undefined,true);
       deliver(blob,'Folio-'+paper+'.pdf');notify('PDF ready.');return;
     }
-    default:rearrange(a,k);
+    default:return press.action(a,k,el);
   }
 }
 document.addEventListener('click',async e=>{
   const btn=e.target.closest('[data-act]');if(!btn)return;
+  if(btn.classList.contains('leaf')){
+    btn.dataset.photo=e.target.closest('g[data-id]')?.dataset.id||'';
+    btn.dataset.field=e.target.dataset.field||'';
+  }
   e.preventDefault();btn.disabled=true;
-  try{await click(btn);}catch(err){message(err);}finally{btn.disabled=false;if($('#leaves'))updateSpread();}
+  try{await click(btn);}catch(err){message(err);}finally{btn.disabled=false;if($('#leaves'))press.sync();}
 });
 document.addEventListener('input',e=>{
+  if(e.target.closest('.press'))press.input(e.target);
   if(e.target.id==='search'){query=e.target.value;grid();}
 });
 document.addEventListener('change',async e=>{
@@ -871,9 +776,7 @@ document.addEventListener('change',async e=>{
   const v=e.target.value;
   try{
     switch(e.target.id){
-      case 'paper':return await loadPages();
-      case 'spreads':pressMode=v;return await loadPages();
-      case 'bookPage':return turn(0,Number(v));
+      case 'paper':case 'spreads':case 'bookPage':case 'chapters':return press.change(e.target);
       case 'years':year=v;break;
       case 'sort':order=v;break;
       case 'kind':kind=v;break;
@@ -894,7 +797,7 @@ document.addEventListener('change',async e=>{
 modal.addEventListener('cancel',e=>{e.preventDefault();closeLayer();});
 document.addEventListener('keydown',e=>{
   if($('#leaves')&&!modal.open&&!e.target.matches('select,input,textarea')&&['ArrowLeft','ArrowRight'].includes(e.key)){
-    e.preventDefault();turn(e.key==='ArrowRight'?1:-1);return;
+    e.preventDefault();press.turn(e.key==='ArrowRight'?1:-1);return;
   }
   if(!slides.length)return;
   if(e.key==='ArrowRight')show(slides,slideIndex+1);
