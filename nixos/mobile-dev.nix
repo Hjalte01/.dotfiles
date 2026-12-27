@@ -19,6 +19,7 @@
     extraApps = lib.optionals (!isVpsGuest) [
       {
         id = "photo-calendar";
+        category = "Personal";
         title = "Photo Calendar";
         description = "Make a printable family calendar with monthly photos, birthdays and events.";
         icon = "/calendar/icon.svg";
@@ -28,6 +29,7 @@
       }
       {
         id = "playtests";
+        category = "Roblox";
         title = "Playtest recordings";
         description = "Upload a narrated Roblox playtest to start a fresh Codex implementation on the LPS.";
         icon = "/playtests/icon.svg";
@@ -37,6 +39,7 @@
       }
       {
         id = "media";
+        category = "Media";
         title = "Media";
         description = "Open Youtarr, Jellyfin, Radarr, qBittorrent, and Prowlarr.";
         icon = "/youtarr/icon.png";
@@ -46,9 +49,10 @@
       }
       {
         id = "downloads";
+        category = "Media";
         title = "Downloads";
         description = "Temporary video links you can download directly in VLC.";
-        icon = "/youtarr/icon.png";
+        icon = "/icons/downloads.svg";
         route = "/downloads/";
         health = "/downloads/";
         host = "LPS";
