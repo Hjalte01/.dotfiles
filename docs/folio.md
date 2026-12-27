@@ -74,3 +74,45 @@ The module checks synthetic mixed-privacy books, expiry, country recognition
 and archive integrity during builds. The dedicated service has no IP network.
 Only Tailscale Serve and loopback nginx expose the site. Its authenticated
 traffic uses port 10443. The normal Hub only links to it and checks health.
+
+## Pages and deleted books
+
+Open a book and swipe left or right, tap the arrows, or use the arrow keys.
+The cover is a single page. Auto layout shows facing pages on wider screens.
+Tap a page to enlarge it, or switch between one and two pages. Previews and
+PDF downloads use the same print layout and access checks. Deleting a book
+moves it to Recently Deleted for 30 days. It does not remove any photos.
+
+## Folder exports and sorting
+
+**Folders → New folder** makes an empty folder. Use **Move items here** or
+upload directly into it. Files keep stable internal IDs so moves do not break
+books. Folder downloads and backups put original files under Originals in
+their assigned folders. Unsafe path characters are replaced in ZIP paths.
+The exact app folder name is recorded in Folio.json.
+
+Auto organize previews its changes and defaults to unfiled items only. The
+first option groups dated items by year, separates months with at least 20
+items in the same country, and groups undated items by suggested topic.
+There are also date-only, country and topic views. Review folder names before
+sharing a photo. Undo applies to the last sort and skips later manual moves.
+
+## Local visual search and people
+
+The LPS runs a quantized CLIP image and text model, OpenCV YuNet and SFace.
+New files are indexed every few minutes. Video indexing uses the cover frame.
+The indexer and search service cannot connect to the Internet. Model weights
+are downloaded and verified during Nix builds. Indexing starts enabled for
+the original Hjalte profile. Other protected profiles can opt in via People.
+
+Use English keywords for visual suggestions. The timeline also searches
+captions, folder names, date strings, Danish and English country names and
+person names. A suggested match is not proof of identity or location.
+
+Name a group in People, or open a photo and select People in photo. Use
+Separate before naming a wrongly grouped face, Ignore for a false detection,
+or Merge with an existing named group. A blank name returns a group to
+Unknown. Only the unlocked profile sees face crops, groups and names.
+Settings can remove the index, including person labels. Portable ZIPs do
+not export face embeddings or person names. Protect full database backups
+accordingly.

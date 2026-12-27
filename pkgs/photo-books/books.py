@@ -5,6 +5,7 @@ import io
 import os
 from pathlib import Path
 import threading
+import subprocess
 from babel.dates import format_date, format_interval
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, A5
@@ -108,7 +109,19 @@ def pdf(doc, paper):
         return print_book(doc, paper)
 
 
-def print_book(doc, paper):
+def preview(doc, paper, page):
+    # The PDF and screen use exactly the same line breaks and pagination.
+    with rendering:
+        pdf_stream, pages = print_book(doc,paper,page)
+    if not 1<=page<=pages:
+        return None,pages
+    result=subprocess.run(['pdftoppm','-singlefile','-jpeg','-jpegopt','quality=90',
+                           '-scale-to','1440','-f',str(page),'-l',str(page),'-'],
+                          input=pdf_stream.getvalue(),capture_output=True,check=True,timeout=25)
+    return io.BytesIO(result.stdout),pages
+
+
+def print_book(doc, paper, page=None):
     # Work in A5 points and scale everything, margins included, for A4.
     out = io.BytesIO()
     size = A5 if paper == 'A5' else A4
@@ -155,6 +168,8 @@ def print_book(doc, paper):
         return y
 
     def photo(uid,y,extent):
+        if page is not None and c.getPageNumber()!=page:
+            return
         # View copies are orientation-correct, large and contain no EXIF.
         c.drawImage(str(library.ROOT/'media'/uid/'view.jpg'), margin,y,width,extent,
                     preserveAspectRatio=True, anchor='c')
@@ -175,6 +190,7 @@ def print_book(doc, paper):
             c.showPage()
             if ids:
                 top = start(header)
+    pages = c.getPageNumber()-1
     c.save()
     out.seek(0)
-    return out
+    return out if page is None else (out,pages)

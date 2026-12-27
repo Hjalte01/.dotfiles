@@ -145,3 +145,65 @@ class Folio(unittest.TestCase):
         self.assertTrue(self.client.post('/api/device',json={'action':'resume'},headers=self.admin).json['remembered'])
         self.assertEqual(self.post('/password',old=self.pw,password=secrets.token_urlsafe(24)).status_code,200)
         self.assertEqual(self.client.post('/api/device',json={'action':'resume'},headers=self.admin).json,{})
+
+    def test_book_removal_restore_and_preview(self):
+        doc=self.post('/draft',ids=self.ids,lang='en').json
+        book=self.post('/books',**doc).json
+        path='/books/'+book['id']
+        for paper in ['A4','A5']:
+            url=self.url+path+'/'+paper+'?mode=all'
+            pdf=PdfReader(io.BytesIO(self.client.get(url,headers=self.h).data))
+            pages=self.client.get(url+'&page=0',headers=self.h).json
+            self.assertEqual(pages['pages'],len(pdf.pages))
+            preview=self.client.get(url+'&page=2',headers=self.h)
+            self.assertEqual(Image.open(io.BytesIO(preview.data)).height,1440)
+            self.assertEqual(self.client.get(url+'&page=2',headers=self.admin).status_code,403)
+        self.assertEqual(self.client.post(self.url+path+'/change',headers=self.admin,json={'action':'remove','version':1}).status_code,403)
+        self.assertEqual(self.post(path+'/change',action='remove',version=1).status_code,200)
+        self.assertEqual(self.client.get(url,headers=self.h).status_code,404)
+        gone=self.client.get(self.url+'/library?mode=trash',headers=self.h).json['removed']
+        self.assertEqual(gone[0]['title'],doc['title'])
+        self.assertEqual(self.post(path+'/change',action='restore',version=gone[0]['version']).status_code,200)
+        self.assertEqual(self.client.get(url,headers=self.h).status_code,200)
+        self.post(path+'/change',action='remove',version=3)
+        lib.purge(time.time()+lib.MONTH+1)
+        self.assertEqual(self.post(path+'/change',action='restore',version=4).status_code,404)
+        self.assertEqual(len(self.client.get(self.url+'/library?mode=all',headers=self.h).json['items']),3)
+
+    def test_folders_organize_restore_and_zip(self):
+        self.assertEqual(self.post('/folder',name='Cabin').status_code,200)
+        self.assertEqual(self.post('/folder',name='../escape').status_code,400)
+        self.post('/edit',action='folder',ids=self.ids[:1],value='Cabin')
+        plan=self.post('/organize',action='preview',method='smart').json
+        self.assertEqual(plan['count'],2)
+        self.assertEqual(self.post('/organize',action='apply',method='smart',groups=plan['groups']).status_code,200)
+        href=self.post('/archive').json['href']
+        archive=self.client.get(href,headers=self.admin)
+        with zipfile.ZipFile(io.BytesIO(archive.data)) as z:
+            self.assertIsNone(z.testzip())
+            self.assertTrue(any(f.startswith('Originals/Cabin/') for f in z.namelist()))
+            self.assertTrue(any(f.startswith('Originals/2022/') for f in z.namelist()))
+        self.post('/edit',action='folder',ids=self.ids[1:2],value='Manual')
+        self.assertEqual(self.post('/organize',action='undo').json['count'],1)
+        rows=self.client.get(self.url+'/library?mode=all',headers=self.h).json['items']
+        self.assertEqual([r['folder'] for r in rows],['Cabin','Manual',''])
+
+    def test_faces_and_search_are_profile_private(self):
+        from contextlib import closing
+        person=lib.ident()
+        face=lib.ident()
+        with closing(lib.connect()) as db,db:
+            db.execute("INSERT INTO people VALUES(?,?,'')",(person,'hjalte'))
+            db.execute('INSERT INTO faces VALUES(?,?,?,?,?)',(face,self.ids[0],person,'[0.1,0.2,0.3,0.4]',bytes(512)))
+        self.assertEqual(self.post('/person',action='rename',person=person,name='Kim Fisher').status_code,200)
+        self.assertNotIn('Kim Fisher',self.client.get(self.url+'/library',headers=self.admin).get_data(as_text=True))
+        self.assertEqual(self.client.get(self.url+'/library?mode=all',headers=self.h).json['people'][0]['name'],'Kim Fisher')
+        res=self.client.post('/api/create',headers=self.admin,json={'name':'Other','password':secrets.token_urlsafe(24)})
+        other={**self.admin,'X-Album-Session':res.json['token']}
+        for headers in [self.admin,other]:
+            self.assertEqual(self.client.get(self.url+'/faces/'+face,headers=headers).status_code,403)
+            self.assertEqual(self.client.post(self.url+'/search',json={'query':'Kim','mode':'all'},headers=headers).status_code,403)
+        self.assertEqual(self.client.get('/api/'+res.json['id']+'/faces/'+face,headers=other).status_code,404)
+        self.assertEqual(self.post('/person',action='separate',person=person,face=face,name='Kim F').status_code,200)
+        self.assertEqual(self.post('/index',enabled=False).status_code,200)
+        self.assertEqual(self.client.get(self.url+'/faces/'+face,headers=self.h).status_code,404)

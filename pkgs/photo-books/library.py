@@ -62,6 +62,27 @@ def initialize():
             deleted INTEGER);
         CREATE INDEX IF NOT EXISTS library ON photos(profile,deleted,taken);
         CREATE INDEX IF NOT EXISTS hashes ON photos(profile,digest);
+        CREATE TABLE IF NOT EXISTS bins (
+            id TEXT PRIMARY KEY, profile TEXT NOT NULL REFERENCES profiles(id),
+            name TEXT NOT NULL, UNIQUE(profile,name));
+        CREATE TABLE IF NOT EXISTS moves (
+            photo TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+            before TEXT NOT NULL, after TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS removed_books (
+            id TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE, deleted INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS search_options (
+            profile TEXT PRIMARY KEY REFERENCES profiles(id), enabled INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS features (
+            photo TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+            vector BLOB NOT NULL, category TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS people (
+            id TEXT PRIMARY KEY, profile TEXT NOT NULL REFERENCES profiles(id),
+            name TEXT NOT NULL DEFAULT '');
+        CREATE TABLE IF NOT EXISTS faces (
+            id TEXT PRIMARY KEY, photo TEXT NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+            person TEXT NOT NULL REFERENCES people(id), box TEXT NOT NULL, vector BLOB NOT NULL);
+        CREATE INDEX IF NOT EXISTS by_photo ON faces(photo);
+        CREATE INDEX IF NOT EXISTS by_person ON faces(person);
         CREATE TABLE IF NOT EXISTS books (
             id TEXT PRIMARY KEY, profile TEXT NOT NULL REFERENCES profiles(id),
             document TEXT NOT NULL, version INTEGER NOT NULL);
@@ -237,6 +258,7 @@ def purge(now):
     with closing(connect()) as db, db:
         db.execute('BEGIN IMMEDIATE')
         db.execute('DELETE FROM remembered WHERE expires<=?',(now,))
+        db.execute('DELETE FROM books WHERE id IN (SELECT id FROM removed_books WHERE deleted<=?)',(now - MONTH,))
         expired = {r[0] for r in db.execute('SELECT id FROM photos WHERE deleted<=?', (now - MONTH,))}
         if not expired:
             return 0
@@ -251,7 +273,8 @@ def purge(now):
             if folder.exists():
                 shutil.rmtree(folder)
             db.execute('DELETE FROM photos WHERE id=?', (uid,))
-        return len(expired)
+            db.execute('DELETE FROM people WHERE NOT EXISTS (SELECT 1 FROM faces WHERE person=people.id)')
+    return len(expired)
 
 
 def pretty_name(row):

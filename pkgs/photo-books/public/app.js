@@ -70,7 +70,7 @@ function pump(){
     jobs++;
     if(!pending.has(key)){
       const start=epoch;
-      const task=api(base()+'/media/'+id+'/'+kind,undefined,true).then(blob=>{
+      const task=api(image.dataset.resource||base()+'/media/'+id+'/'+kind,undefined,true).then(blob=>{
         if(start!==epoch)throw new Stale();
         const url=URL.createObjectURL(blob);
         urls.set(key,url);
@@ -103,7 +103,7 @@ function dialog(title,content,cls=''){
   modal.showModal();observe();
 }
 function reset(){
-  memories.clear();closeModal();free(true);catalog=blank();items.clear();visible=[];book=null;editing=false;
+  focusPerson='';randomOrder=null;memories.clear();closeModal();free(true);catalog=blank();items.clear();visible=[];book=null;editing=false;
   selected.clear();selecting=false;folder=year=kind=query='';page='photos';
   tray.innerHTML='';main.innerHTML='';upload.value='';$('#notices').textContent='';
 }
@@ -114,7 +114,7 @@ async function people(){
 }
 function header(){
   const tabs=[['photos','Timeline'],['folders','Folders'],['books','Books']];
-  if(token)tabs.push(['trash','Recently deleted']);
+  if(token)tabs.push(['people','People'],['trash','Recently deleted']);
   topbar.innerHTML='<div class="bar"><a href="#/timeline" data-act="page:photos" class="brand"><img src="/icon.svg" width="35" height="35" alt="">Folio</a>'+
     '<nav>'+tabs.map(([a,t])=>button('page:'+a,t,page===a?'current':'')).join('')+'</nav>'+
     '<div class="row actions">'+button('profiles','<span class="avatar">'+esc(me.name[0].toUpperCase())+'</span><span class="username">'+esc(me.name)+'</span>⌄','plain')+
@@ -152,6 +152,7 @@ function render(){
   header();observer.disconnect();waiting.length=0;tray.innerHTML='';
   if(page==='books')renderBooks();
   else if(page==='folders')renderFolders();
+  else if(page==='people')renderPeople();
   else renderTimeline();
   observe();
 }
@@ -168,30 +169,193 @@ function heading(title,sub,actions=''){
   return '<div class="heading"><div><p class="eyebrow">'+esc(sub)+'</p><h1>'+esc(title)+'</h1></div><div class="row">'+actions+'</div></div>';
 }
 function empty(text){return '<p class="empty">'+esc(text)+'</p>';}
-const folderNames=()=>[...new Set(catalog.items.map(x=>x.folder))].sort();
+const folderNames=()=>[...new Set([...catalog.items.map(x=>x.folder),...(catalog.folders||[]).map(x=>x.name)])].sort();
 function renderFolders(){
-  main.innerHTML=heading('Folders',me.name,filters())+'<div class="cards">'+folderNames().map((name,i)=>{
+  const controls=token?button('newfolder','＋ New folder')+button('organize','Auto organize','primary'):'';
+  main.innerHTML=heading('Folders',me.name,controls)+
+    '<div class="row spread folderbar">'+filters()+(token&&catalog.undo?button('undoSort','Undo last sort · '+catalog.undo):'')+'</div>'+
+    '<div class="cards">'+folderNames().map((name,i)=>{
     const list=catalog.items.filter(p=>p.folder===name);
-    return button('folder:'+i,thumb(list.at(-1).id)+'<strong>'+esc(name||'Unfiled')+'</strong><small>'+count(list.length)+'</small>','card');
-  }).join('')+'</div>'+(catalog.items.length?'':empty('No folders in this view. Select photos in the timeline and choose Move to folder.'));
+    return button('folder:'+i,(list.length?thumb(list.at(-1).id):'<span class="placehold">＋</span>')+
+      '<strong>'+esc(name||'Unfiled')+'</strong><small>'+count(list.length)+'</small>','card');
+  }).join('')+'</div>'+(!folderNames().length?empty('No folders in this view.'):'');
+}
+function newFolder(){
+  dialog('New folder','<form data-form="newfolder"><label>Folder name<input required maxlength="120" name="name" placeholder="Summer holiday"></label>'+
+    '<button class="primary">Create folder</button></form>');
+}
+async function createFolder(form){
+  const name=form.elements.name.value.trim();
+  await api(base()+'/folder',{name});closeModal();folder=name;page='photos';
+  await load();route();notify('Folder created.');
+}
+function addToFolder(){
+  const options=catalog.items.filter(p=>p.folder!==folder).reverse();
+  if(!options.length)return dialog('Move here',empty('No other items in this view.'));
+  dialog('Move into '+folder,'<form data-form="fillFolder"><div class="picker-scroll"><div class="picker">'+
+    options.map(p=>'<label title="'+esc(stamp(p))+'">'+thumb(p.id)+'<input type="checkbox" name="photos" value="'+p.id+
+    '" aria-label="'+esc(p.caption||stamp(p))+'">'+(p.video?'<small class="expiry">Video</small>':'')+'</label>').join('')+
+    '</div></div><div class="row picker-actions"><output aria-live="polite">0 selected</output><button class="primary" disabled>Move here</button></div></form>','wide');
+}
+let sortPlan=null,sortRequest=0;
+function autoOrganize(){
+  dialog('Auto organize','<form data-form="organizer"><label>Group by<select name="method">'+
+    option('smart','Year and country · separate busy months',true)+option('date','Year and month')+
+    option('place','Country')+option('topic','Visual topic')+'</select></label>'+
+    '<label class="row"><input type="checkbox" name="replace"> Include items already in folders</label>'+
+    '<small>Undated items use visual topics in the suggested sort. Sorting includes this entire profile, including private items. Visibility stays the same. Family items show their folder names.</small>'+
+    '<div id="proposal"></div><button class="primary" disabled>Apply folders</button></form>','wide');
+  return previewFolders();
+}
+async function previewFolders(){
+  const form=$('form[data-form=organizer]'),output=$('#proposal'),n=++sortRequest;
+  sortPlan=null;form.querySelector('button').disabled=true;
+  const opts={method:form.elements.method.value,replace:form.elements.replace.checked};
+  const result=await api(base()+'/organize',{action:'preview',...opts});
+  if(n!==sortRequest||!output.isConnected)return;
+  sortPlan={...opts,groups:result.groups};
+  output.innerHTML='<strong>'+count(result.count)+' → '+count(result.groups.length,'folder')+'</strong>'+
+    (result.count?'<div class="proposal">'+result.groups.map(group=>'<div class="row spread"><span>'+esc(group.name)+'</span><b>'+group.count+'</b></div>').join('')+'</div>':
+    '<p>Nothing to move. Try including items already filed.</p>');
+  form.querySelector('button').disabled=!result.count;
+}
+async function applyFolders(undo=false){
+  if(!undo&&!sortPlan)return;
+  const result=await api(base()+'/organize',undo?{action:'undo'}:{action:'apply',...sortPlan});
+  closeModal();await load();notify(count(result.count)+(undo?' restored to their previous folders.':' organized. You can undo this sort.'));
+}
+
+let focusPerson='',randomOrder=null;
+const personData=id=>catalog.people?.find(p=>p.id===id);
+const portrait=f=>'<img data-pic="'+f.id+'" data-kind="face" data-resource="'+base()+'/faces/'+f.id+'" alt="">';
+function renderPeople(){
+  const controls=filters();
+  const headingText=heading('People',me.name+' / Only in your unlocked profile',controls);
+  if(!catalog.enabled){
+    main.innerHTML=headingText+'<p>Enable local search to group similar faces and look for subjects in your photos. Labels and matches stay inside this profile.</p>'+
+      button('enableIndex','Enable local indexing','primary');
+    return;
+  }
+  const who=personData(focusPerson);
+  if(who){
+    const members=new Set(who.faces.map(f=>f.photo));
+    visible=catalog.items.filter(p=>members.has(p.id)).reverse();
+    main.innerHTML=button('allPeople','‹ People')+heading(who.name||'Unknown',count(visible.length),
+      button('name:'+who.id,'Name or rename','primary')+button('combine:'+who.id,'Merge with…'))+
+      '<p>Select a picture to open it. Use “People in photo” to correct an individual match.</p>'+
+      '<div class="tiles">'+visible.map(tile).join('')+'</div>';
+    return;
+  }
+  const named=catalog.people.filter(g=>g.name).sort((a,b)=>a.name.localeCompare(b.name));
+  const unknown=catalog.people.filter(g=>!g.name);
+  unknown.sort((a,b)=>randomOrder?(randomOrder.get(a.id)??1)-(randomOrder.get(b.id)??1):b.faces.length-a.faces.length);
+  const card=g=>'<div class="facecard">'+button('person:'+g.id,portrait(g.faces[0])+'<strong>'+esc(g.name||'Unknown')+'</strong><small>'+
+    count(g.faces.length,'match').replace('matchs','matches')+'</small>','facebutton')+
+    button('name:'+g.id,g.name?'Rename':'Add name','plain')+'</div>';
+  const indexed=Object.keys(catalog.categories).length;
+  main.innerHTML=headingText+'<div class="row spread"><p>Review suggested groups before naming them. Names are private to this profile.</p>'+
+    '<small>'+indexed+' / '+catalog.items.length+' indexed · '+button('reloadIndex','Refresh','plain')+'</small></div>'+
+    (named.length?'<h2>Named</h2><div class="faces">'+named.map(card).join('')+'</div>':'')+
+    '<div class="row spread"><h2>Unknown</h2>'+button('shuffle','Shuffle unknown faces')+'</div>'+
+    (unknown.length?'<div class="faces">'+unknown.map(card).join('')+'</div>':empty('No unnamed groups in this view.'));
+}
+function facesFor(id){
+  return catalog.people.flatMap(g=>g.faces.filter(f=>f.photo===id).map(f=>({g,f})));
+}
+function photoPeople(id){
+  const found=facesFor(id);
+  dialog('People in photo',found.length?found.map(({f,g})=>'<div class="row matchrow">'+portrait(f)+'<div><strong>'+esc(g.name||'Unknown')+'</strong>'+
+    '<div class="row">'+button('name:'+g.id,'Name group')+button('separate:'+g.id+'-'+f.id,'Separate')+
+    button('ignore:'+g.id+'-'+f.id,'Ignore','plain')+'</div></div></div>').join('')+
+    '<p>Name a group to find similar photos. Separate a wrong match first, or ignore a false detection.</p>':
+    empty('No faces detected in this item. You can add a name to its caption under Edit details.'));
+}
+function namePerson(key,action){
+  const [id,face]=key.split('-'),g=personData(id);
+  const merge=action==='merge',split=action==='separate';
+  const faceRow=split?g.faces.find(f=>f.id===face):g.faces[0];
+  const options=catalog.people.filter(other=>other.id!==id&&other.name);
+  if(merge&&!options.length){notify('Give the other group a name first.');return;}
+  dialog(merge?'Merge groups':split?'Separate this face':'Name this group',
+    '<form data-form="identify" data-id="'+id+'" data-action="'+action+'">'+
+    '<div class="samples">'+(split?[faceRow]:g.faces.slice(0,8)).map(portrait).join('')+'</div>'+
+    (merge?'<label>Move all matches to<select name="dest">'+options.map(o=>option(o.id,o.name+' · '+o.faces.length)).join('')+'</select></label>':
+     '<label>Name<input name="name" maxlength="80" autocomplete="off" placeholder="First and last name" value="'+esc(split?'':g.name)+'"></label>'+
+     '<small>'+(split?'This face will become its own group.':'Applies to the entire group, including hidden matches. Leave blank for Unknown.')+'</small>')+
+    (split?'<input type="hidden" name="face" value="'+face+'">':'')+
+    '<button class="primary">'+(merge?'Merge all matches':split?'Separate face':'Save name')+'</button></form>');
+}
+async function personEdit(body){
+  await api(base()+'/person',body);
+  closeModal();
+  if(body.action==='merge')focusPerson=body.dest;
+  await load();route(true);notify('People updated.');
+}
+function indexOptions(){
+  if(!catalog.enabled)return enableIndex(true);
+  dialog('Turn off local search?','<p>This removes visual search data, suggested faces and all person names for this profile. Original photos, folders, captions and books stay intact.</p>'+
+    button('clearIndex','Remove index and names','danger')+button('close','Cancel','plain'));
+}
+async function enableIndex(enabled){
+  await api(base()+'/index',{enabled});closeModal();focusPerson='';await load();
+  notify(enabled?'The LPS will index this library in the next few minutes.':'Search data removed.');
+}
+function simple(value){
+  return (value||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+}
+function prefixMatch(name,term){
+  const words=simple(name).split(' '),parts=simple(term).split(' ');
+  return !!name&&parts[0]&&parts.every(part=>words.some(w=>w.startsWith(part)));
+}
+
+let lookupSeq=0,lookupTimer;
+function searchSuggestions(term,eligible,seq){
+  const area=$('#suggestions');
+  if(!area)return;
+  area.innerHTML='<small>Comparing photos locally…</small>';
+  lookupTimer=setTimeout(async()=>{
+    try{
+      const data=await api(base()+'/search',{query:term,mode});
+      if(seq!==lookupSeq||!area.isConnected)return;
+      const shown=new Set(visible.map(p=>p.id));
+      const more=data.ids.filter(id=>eligible.has(id)&&!shown.has(id)).map(id=>items.get(id));
+      const offset=visible.length;
+      visible.push(...more);
+      if(!offset&&more.length)$('#grid').innerHTML='';
+      area.innerHTML=(more.length?'<div class="group"><h2>Visually similar</h2><small>Suggested matches · '+more.length+
+        '</small></div><div class="tiles">'+more.map((p,i)=>tile(p,offset+i)).join('')+'</div>':'')+
+        '<div class="row"><p>Looking for a person?</p>'+button('page:people','Name faces in People','plain')+'</div>';
+      observe();
+    }catch(err){
+      if(area.isConnected&&seq===lookupSeq)area.textContent='Visual search unavailable. Exact matches are still shown.';
+    }
+  },340);
 }
 
 function renderTimeline(){
   const trash=page==='trash', entries=catalog.items;
   if(!trash&&!token&&entries.length===0){main.innerHTML=welcome();return;}
+  if(trash&&!entries.length&&catalog.removed?.length){
+    main.innerHTML=heading('Recently deleted','Restorable for 30 days')+
+      '<p>Restoring a book brings back its layout and text. Library photos are unaffected.</p>'+deletedBooks();
+    visible=[];return;
+  }
   const years=[...new Set(entries.filter(dateKnown).map(p=>p.taken.slice(0,4)))].sort().reverse();
   if(year&&year!=='?'&&!years.includes(year))year='';
-  if(folder&&!folderNames().includes(folder))folder='';
+  if(folder&&!folderNames().includes(folder==='•'?'':folder))folder='';
   const sub=trash?'Restorable for 30 days':me.name+'  /  '+count(entries.length)+'  /  '+(token?'My library':'Family friendly');
   const controls=(token&&!trash?button('upload','＋ Add photos','primary'):'')+
     (token&&entries.length?button('select',selecting?'Done':'Select'):'');
-  main.innerHTML=heading(trash?'Recently deleted':'Timeline',sub,controls)+
+  const current=entries.filter(p=>(p.folder||'•')===folder);
+  const more=token&&folder&&!trash?(folder!=='•'?button('fillFolder','Move items here'):'')+
+    (current.length?button('zipFolder','Download folder'):''):'';
+  main.innerHTML=heading(trash?'Recently deleted':folder?(folder==='•'?'Unfiled':folder):'Timeline',sub,controls+more)+
     (trash?'<p>Only you can see these items. After 30 days they are automatically removed from this library. Separate backups are unchanged.</p>':'')+
-    '<div class="tools">'+filters()+'<input type="search" id="search" placeholder="Find a photo, folder or country" aria-label="Search" value="'+esc(query)+'">'+
+    (trash?deletedBooks():'')+'<div class="tools">'+filters()+'<input type="search" id="search" maxlength="120" placeholder="Person, place or subject" aria-label="Search" value="'+esc(query)+'">'+
     '<select id="sort" aria-label="Sort order">'+option('new','Newest first',order==='new')+option('old','Oldest first',order==='old')+(token?option('added','Recently added',order==='added'):'')+'</select>'+
     '<select id="years" aria-label="Year">'+option('','All years',!year)+years.map(y=>option(y,y,year===y)).join('')+option('?','Undated',year==='?')+'</select>'+
     '<select id="kind" aria-label="Media type">'+['','Photos','Videos','Favorites'].map(k=>option(k,k||'All media',kind===k)).join('')+'</select>'+
-    '<select id="folder" aria-label="Folder">'+option('','All folders',!folder)+folderNames().map(f=>option(f||'\u2022',f||'Unfiled',folder===(f||'\u2022'))).join('')+'</select></div><div id="grid"></div>';
+    '<select id="folder" aria-label="Folder">'+option('','All folders',!folder)+folderNames().map(f=>option(f||'\u2022',f||'Unfiled',folder===(f||'\u2022'))).join('')+'</select></div><div id="grid"></div><div id="suggestions"></div>';
   grid();
 }
 function tile(p,i){
@@ -204,11 +368,17 @@ function tile(p,i){
 }
 function grid(){
   const trash=page==='trash', term=query.trim().toLowerCase();
+  clearTimeout(lookupTimer);const seq=++lookupSeq;
+  if($('#suggestions'))$('#suggestions').innerHTML='';
+  const named=new Set(term?(catalog.people||[]).filter(g=>prefixMatch(g.name,term)).flatMap(g=>g.faces.map(f=>f.photo)):[]);
+  const eligible=new Set();
   visible=catalog.items.filter(p=>{
     if(folder&&(p.folder||'\u2022')!==folder)return false;
     if(year&&year!==(dateKnown(p)?p.taken.slice(0,4):'?'))return false;
     if(kind==='Favorites'&&!p.favorite||kind==='Videos'&&!p.video||kind==='Photos'&&p.video)return false;
-    return !term||[p.en,p.da,p.caption,p.folder,p.original,p.name,p.taken].join(' ').toLowerCase().includes(term);
+    eligible.add(p.id);
+    if(named.size)return named.has(p.id);
+    return !term||[p.en,p.da,p.caption,p.folder,p.original,p.name,p.taken,catalog.categories?.[p.id]].join(' ').toLowerCase().includes(term);
   });
   const dir=order==='old'?1:-1;
   visible.sort((a,b)=>trash?b.deleted-a.deleted:order==='added'?b.imported-a.imported:
@@ -224,6 +394,7 @@ function grid(){
     '<h2>'+esc(label)+'</h2><small>'+tiles.length+'</small></div><div class="tiles">'+tiles.join('')+'</div>').join('')||
     empty(!catalog.items.length&&trash?'Nothing in Recently deleted.':catalog.items.length?'No matches. Try clearing filters.':'No items in this view.');
   selectionTray();observe();
+  if(token&&!trash&&catalog.enabled&&!named.size&&term.length>=3)searchSuggestions(term,eligible,seq);
 }
 function selectionTray(){
   if(!selecting){tray.innerHTML='';return;}
@@ -241,7 +412,7 @@ function show(list,index,play=false,restoring=false){
   closeModal();slides=list;slideIndex=(index+slides.length)%slides.length;
   const p=slides[slideIndex],id=p.id,trash=page==='trash';
   const actions=token?(trash?button('recover:'+id,'Restore','primary'):
-    button('fave:'+id,p.favorite?'★ Favorite':'☆ Favorite')+button('details:'+id,'Edit details')+
+    (catalog.enabled?button('photoPeople:'+id,'People in photo'):'')+button('fave:'+id,p.favorite?'★ Favorite':'☆ Favorite')+button('details:'+id,'Edit details')+
     (me.locked?button('privacy:'+id,p.private?'Make family friendly':'Make private'):'')+
     button('savefile:'+id,'Save original')+button('remove:'+id,'Delete','danger')):'';
   modal.className='viewer';
@@ -300,16 +471,90 @@ function renderBooks(){
 function pdfMenu(){
   return '<select aria-label="Paper size" id="paper"><option>A4</option><option>A5</option></select>'+button('pdf','Download PDF','primary');
 }
+let pressNumber=1,pressMode='auto',pressCount=0,pressSequence=0;
+const narrow=matchMedia('(max-width: 700px)');
 function reader(){
-  main.innerHTML='<div class="row spread">'+button('backbooks','‹ Books')+'<div class="row">'+
-    (token?button('editor','Edit book'):'')+pdfMenu()+'</div></div>'+
-    '<article><div class="cover"><p class="eyebrow">'+status(book)+' &nbsp; / &nbsp; '+(book.lang==='da'?'Fotobog':'Photo book')+'</p>'+
-    '<h1>'+esc(book.title)+'</h1><p>'+esc(book.text)+'</p></div>'+
-    book.sections.map((s,i)=>'<section><p class="eyebrow">'+(book.lang==='da'?'Kapitel':'Chapter')+' '+String(i+1).padStart(2,'0')+'</p><h2>'+
-      esc(s.title)+'</h2><p>'+esc(s.text)+'</p><div class="spreadphotos">'+s.ids.map((id,j)=>button('bookimg:'+i+'-'+j,
-      '<img data-pic="'+id+'" data-kind="view" alt="'+esc(items.get(id)?.caption||'Book photo')+'">','print')).join('')+'</div></section>').join('')+'</article>';
+  main.innerHTML='<div class="row spread readerbar">'+button('backbooks','‹ Books')+'<div class="row">'+
+    (token?button('editor','Edit book')+button('deletebook:'+book.id,'Delete book','danger'):'')+pdfMenu()+'</div></div>'+
+    '<article class="press"><div class="row spread"><h2>'+esc(book.title)+'</h2><div class="row">'+
+    '<small>'+status(book)+'</small><select id="spreads" aria-label="Page layout">'+
+    option('auto','Auto layout',pressMode==='auto')+option('one','Single page',pressMode==='one')+
+    option('two','Two pages',pressMode==='two')+'</select></div></div>'+
+    '<div id="leaves" aria-label="Printed pages"><p>Preparing print preview…</p></div>'+
+    '<div class="turns">'+button('previousSpread','‹','round','aria-label="Previous pages"')+
+    '<output id="pageNo" aria-live="polite"></output><input type="range" min="1" value="1" aria-label="Go to page" id="bookPage">'+
+    button('nextSpread','›','round','aria-label="Next pages"')+'</div></article>';
+  loadPages().catch(report);
 }
+async function loadPages(){
+  const seq=++pressSequence,panel=$('#leaves'),paper=$('#paper').value;
+  const prefix=base()+'/books/'+book.id+'/'+paper+'?mode='+mode+'&page=';
+  const pages=await api(prefix+0);
+  if(!panel.isConnected||seq!==pressSequence)return;
+  pressCount=pages.pages;
+  const two=pressMode==='two'||(pressMode==='auto'&&!narrow.matches);
+  const groups=[[1]];
+  for(let i=2;i<=pressCount;i+=two?2:1)groups.push(two&&i<pressCount?[i,i+1]:[i]);
+  panel.className=two?'paired':'single';
+  panel.innerHTML=groups.map(pair=>{
+    const leaves=pair.map(n=>button('zoompage:'+n,
+      '<img alt="Printed page '+n+'" data-pic="'+book.id+'-'+book.version+'-'+mode+'-'+paper+'-'+n+'" data-kind="page" data-resource="'+prefix+n+'">',
+      'leaf','aria-label="Enlarge page '+n+'"')).join('');
+    return '<div class="spreadpage" data-from="'+pair[0]+'" data-to="'+pair.at(-1)+'"><div class="binding '+(pair.length===2?'open':'cover')+'">'+leaves+'</div></div>';
+  }).join('');
+  $('#bookPage').max=pressCount;
+  panel.addEventListener('scroll',()=>requestAnimationFrame(updateSpread),{passive:true});
+  const target=groups.findIndex(pair=>pair.includes(pressNumber));
+  panel.scrollLeft=Math.max(0,target)*panel.clientWidth;
+  updateSpread();observe();
+}
+function updateSpread(){
+  const panel=$('#leaves');
+  if(!panel?.firstElementChild?.dataset.from)return;
+  const index=Math.max(0,Math.min(panel.childElementCount-1,Math.round(panel.scrollLeft/panel.clientWidth)));
+  const {from,to}=panel.children[index].dataset;
+  pressNumber=+from;
+  $('#pageNo').textContent=(from===to?from:from+'–'+to)+' / '+pressCount;
+  $('#bookPage').value=from;
+  $('[data-act=previousSpread]').disabled=index===0;
+  $('[data-act=nextSpread]').disabled=index===panel.childElementCount-1;
+}
+function turn(by,n){
+  const panel=$('#leaves');
+  if(!panel)return;
+  const target=n?[...panel.children].findIndex(x=>+x.dataset.from<=n&&n<=+x.dataset.to):
+    Math.round(panel.scrollLeft/panel.clientWidth)+by;
+  panel.scrollTo({left:target*panel.clientWidth,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+}
+function enlarge(n){
+  const src=$('[data-act="zoompage:'+n+'"] img')?.src;
+  if(src)dialog('Page '+n+' of '+pressCount,'<img class="enlarged" src="'+esc(src)+'" alt="Page '+n+'">','wide');
+}
+let resizing;
+window.addEventListener('resize',()=>{
+  clearTimeout(resizing);
+  resizing=setTimeout(()=>{if($('#leaves'))loadPages().catch(report);},160);
+});
+function requestDeleteBook(id){
+  const doc=catalog.books.find(b=>b.id===id);
+  dialog('Delete book?','<p>“'+esc(doc.title)+'” will stay in Recently deleted for 30 days. All original photos stay in your library.</p>'+
+    button('removeBook:'+id,'Delete book','danger')+button('close','Cancel','plain'));
+}
+async function bookAction(id,restore){
+  const doc=(restore?catalog.removed:catalog.books).find(b=>b.id===id);
+  await api(base()+'/books/'+id+'/change',{action:restore?'restore':'remove',version:doc.version});
+  closeModal();book=null;editing=false;await load();route(true);
+  notify(restore?'Book restored.':'Book moved to Recently deleted.');
+}
+function deletedBooks(){
+  return (catalog.removed||[]).map(b=>'<div class="deleted-book row spread"><strong>'+esc(b.title)+'</strong><small>Book · '+
+    Math.max(1,Math.ceil((b.deleted*1000+30*86400000-Date.now())/86400000))+' days left</small>'+button('restoreBook:'+b.id,'Restore book')+'</div>').join('');
+}
+
+
 function setBook(value,edit,replace=false){
+  if(value?.id!==book?.id)pressNumber=1;
+  $('#notices').textContent='';
   closeModal();book=value;editing=edit;page='books';selected.clear();selecting=false;
   window.scrollTo(0,0);render();route(replace);
 }
@@ -406,6 +651,7 @@ function settings(){
   dialog(me.name,'<div class="stack">'+button('password',me.locked?'Change password':'Set password')+
     (remembered?'<small>Remembered until '+new Date(expires*1000).toLocaleDateString()+'</small>'+button('lock','Lock and forget this device'):'<small>To stay signed in, choose Remember this device when unlocking.</small>')+
     (owner&&me.id==='hjalte'?button('members','Family access'):'')+
+    (me.locked&&page!=='trash'?button('indexOptions',catalog.enabled?'Manage local search and faces':'Enable local search and faces'):'')+
     button('backup','Download full backup','primary')+
     '<p>Copy every active original, including private files, plus folders, dates and books in a ZIP. Recently deleted files are excluded. Keep it on a trusted device.</p>'+
     '<a href="https://mobile-dev.tail55f864.ts.net/">Return to VPS Hub ↗</a></div>');
@@ -483,6 +729,10 @@ async function submit(form){
     closeModal();await load();route(true);notify('Details saved.');return;
   }
   if(action==='move'){folder='';return change('folder',values.folder);}
+  if(action==='identify')return personEdit({person:form.dataset.id,action:form.dataset.action,...values});
+  if(action==='newfolder')return createFolder(form);
+  if(action==='organizer')return applyFolders();
+  if(action==='fillFolder')return change('folder',folder,fd.getAll('photos'));
   if(action==='picker'){
     const ids=fd.getAll('photos'),sec=Number(form.dataset.sec);
     if(!ids.length)throw new Error('Choose at least one photo.');
@@ -523,8 +773,27 @@ async function click(el){
     case 'page':case 'mode':
       if(editing&&!confirm('Discard unsaved book changes?'))return;
       selected.clear();selecting=false;editing=false;book=null;year=folder=query=kind='';
-      if(a==='page')page=k;else mode=k;
+      focusPerson='';if(a==='page')page=k;else mode=k;
       free(true);window.scrollTo(0,0);await load();route(a==='mode');return;
+    case 'person':focusPerson=k;window.scrollTo(0,0);render();route();return;
+    case 'allPeople':focusPerson='';render();route();return;
+    case 'photoPeople':return photoPeople(k);
+    case 'name':return namePerson(k,'rename');
+    case 'combine':return namePerson(k,'merge');
+    case 'separate':return namePerson(k,'separate');
+    case 'ignore':{
+      const [person,face]=k.split('-');return personEdit({person,face,action:'ignore'});
+    }
+    case 'shuffle':randomOrder=new Map(catalog.people.map(g=>[g.id,Math.random()]));render();return;
+    case 'reloadIndex':return load();
+    case 'indexOptions':return indexOptions();
+    case 'enableIndex':return enableIndex(true);
+    case 'clearIndex':return enableIndex(false);
+    case 'newfolder':return newFolder();
+    case 'fillFolder':return addToFolder();
+    case 'organize':return autoOrganize();
+    case 'undoSort':return applyFolders(true);
+    case 'zipFolder':return zip(catalog.items.filter(p=>(p.folder||'•')===folder).map(p=>p.id));
     case 'folder':
       folder=folderNames()[Number(k)]||'\u2022';page='photos';render();window.scrollTo(0,0);route();return;
     case 'select':
@@ -556,6 +825,12 @@ async function click(el){
     case 'recover':return change('restore',null,[id]);
     case 'move':return dialog('Move to folder','<form data-form="move"><label>Folder name<input name="folder" list="folders" maxlength="120" placeholder="Leave empty to unfile"></label>'+
       folderList()+'<button class="primary">Move selected</button></form>');
+    case 'nextSpread':return turn(1);
+    case 'previousSpread':return turn(-1);
+    case 'zoompage':return enlarge(k);
+    case 'deletebook':return requestDeleteBook(k);
+    case 'removeBook':return bookAction(k,false);
+    case 'restoreBook':return bookAction(k,true);
     case 'read':return setBook(catalog.books[Number(k)],false);
     case 'backbooks':return setBook(null,false);
     case 'discard':
@@ -585,16 +860,20 @@ async function click(el){
 document.addEventListener('click',async e=>{
   const btn=e.target.closest('[data-act]');if(!btn)return;
   e.preventDefault();btn.disabled=true;
-  try{await click(btn);}catch(err){message(err);}finally{btn.disabled=false;}
+  try{await click(btn);}catch(err){message(err);}finally{btn.disabled=false;if($('#leaves'))updateSpread();}
 });
 document.addEventListener('input',e=>{
   if(e.target.id==='search'){query=e.target.value;grid();}
 });
 document.addEventListener('change',async e=>{
+  if(e.target.form?.dataset.form==='organizer')return previewFolders().catch(message);
   if(e.target.name==='photos')return updatePicker(e.target.form);
   const v=e.target.value;
   try{
     switch(e.target.id){
+      case 'paper':return await loadPages();
+      case 'spreads':pressMode=v;return await loadPages();
+      case 'bookPage':return turn(0,Number(v));
       case 'years':year=v;break;
       case 'sort':order=v;break;
       case 'kind':kind=v;break;
@@ -614,6 +893,9 @@ document.addEventListener('change',async e=>{
 });
 modal.addEventListener('cancel',e=>{e.preventDefault();closeLayer();});
 document.addEventListener('keydown',e=>{
+  if($('#leaves')&&!modal.open&&!e.target.matches('select,input,textarea')&&['ArrowLeft','ArrowRight'].includes(e.key)){
+    e.preventDefault();turn(e.key==='ArrowRight'?1:-1);return;
+  }
   if(!slides.length)return;
   if(e.key==='ArrowRight')show(slides,slideIndex+1);
   if(e.key==='ArrowLeft')show(slides,slideIndex-1);
@@ -659,7 +941,7 @@ async function resume(){
 // Search, folder labels, selection and scroll state live in this tab's memory.
 const memories=new Map();
 history.scrollRestoration='manual';
-const names={photos:'timeline',folders:'folders',books:'books',trash:'recently-deleted'};
+const names={photos:'timeline',folders:'folders',books:'books',people:'people',trash:'recently-deleted'};
 let entry=0,entrySeq=0;
 function snapshot(){
   if(!entry)return;
@@ -668,9 +950,10 @@ function snapshot(){
 function address(){
   let path=names[page];
   if(page==='photos'&&folder){
-    const ref=catalog.items.find(p=>(p.folder||'•')===folder);
+    const ref=catalog.folders?.find(f=>f.name===folder)||catalog.items.find(p=>(p.folder||'•')===folder);
     if(ref)path='folders/'+ref.id;
   }
+  if(page==='people'&&focusPerson)path+='/'+focusPerson;
   if(page==='books'&&book){
     path+='/'+(book.id||'draft');
     if(editing&&book.id)path+='/edit';
@@ -699,7 +982,8 @@ async function restoreRoute(hash){
   const [path,photo]=hash.slice(2).split('/photo/');
   const [section,id,op]=path.split('/');
   page=Object.keys(names).find(key=>names[key]===section)||'photos';
-  if(page==='trash'&&!token)page='photos';
+  if((page==='trash'||page==='people')&&!token)page='photos';
+  focusPerson=page==='people'&&id?id:'';
   mode=token?(stored?.mode||'all'):'family';
   folder='';kind=stored?.kind||'';year=stored?.year||'';query=stored?.query||'';
   order=stored?.order||'new';
@@ -708,7 +992,8 @@ async function restoreRoute(hash){
   await load(false);
   if(page==='folders'&&id){
     const p=items.get(id);
-    if(p){folder=p.folder||'•';page='photos';}
+    const bin=catalog.folders?.find(f=>f.id===id);
+    if(bin||p){folder=bin?.name||p.folder||'•';page='photos';}
   }
   if(page==='books'&&id){
     book=catalog.books.find(b=>b.id===id)||null;

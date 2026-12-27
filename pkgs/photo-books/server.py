@@ -20,6 +20,8 @@ from werkzeug.exceptions import HTTPException
 from PIL import Image
 
 import books
+import discovery
+import organize
 import library as lib
 
 app = Flask(__name__, static_folder=None)
@@ -372,7 +374,7 @@ def get_books(pid, mode, ids):
     if mode=='trash':
         return []
     docs=[]
-    for r in g.db.execute('SELECT * FROM books WHERE profile=? ORDER BY rowid DESC',(pid,)):
+    for r in g.db.execute('SELECT * FROM books WHERE profile=? AND id NOT IN (SELECT id FROM removed_books) ORDER BY rowid DESC',(pid,)):
         doc = json.loads(r['document'])
         if doc['private'] and mode=='family':
             continue
@@ -387,7 +389,7 @@ def library(pid):
     mode=request.args.get('mode','family')
     rows=listing(pid,mode)
     allowed={r['id'] for r in rows}
-    return dict(items=[info(r,pid==g.unlocked) for r in rows],
+    return dict(**extras(pid,mode,allowed),items=[info(r,pid==g.unlocked) for r in rows],
                 books=get_books(pid,mode,allowed),
                 trips=[[r['id'] for r in event] for event in books.trips(rows)]
                       if pid==g.unlocked and mode!='trash' else [])
@@ -519,7 +521,7 @@ def save(pid):
             uid=string(uid,32)
             version=body.get('version')
             check(type(version) is int)
-            cur=g.db.execute('UPDATE books SET document=?,version=version+1 WHERE id=? AND profile=? AND version=?',
+            cur=g.db.execute('UPDATE books SET document=?,version=version+1 WHERE id=? AND profile=? AND version=? AND id NOT IN (SELECT id FROM removed_books)',
                              (json.dumps(doc),uid,pid,version))
             check(cur.rowcount,'Book changed on another device. Reopen to edit.',409)
             version+=1
@@ -537,6 +539,15 @@ def download_pdf(pid,uid,paper):
     allowed={r['id'] for r in listing(pid,mode) if not r['video']}
     doc=next((doc for doc in get_books(pid,mode,allowed) if doc['id']==uid),None)
     check(doc,'Book not available.',404)
+    if 'page' in request.args:
+        page=request.args.get('page',type=int)
+        check(page is not None and 0<=page<=9999)
+        with media_job:
+            image,total=books.preview(doc,paper,page)
+        if page==0:
+            return dict(pages=total)
+        check(image,'Page not available.',404)
+        return send_file(image,mimetype='image/jpeg')
     return send_file(books.pdf(doc,paper),mimetype='application/pdf',as_attachment=True,
                      download_name='Folio-'+paper+'.pdf')
 
@@ -585,7 +596,7 @@ def zipped(rows,docs):
     with zipfile.ZipFile(stream,'w',allowZip64=True) as archive:
         manifest=[]
         for r in rows:
-            name='Originals/'+lib.pretty_name(r)
+            name='Originals/'+organize.zip_folder(r['folder'])+'/'+lib.pretty_name(r)
             manifest.append(dict(info(r,True),file=name,sha256=r['digest']))
             src=lib.ROOT/'media'/r['id']/'original'
             with src.open('rb') as file, archive.open(name,'w',force_zip64=True) as dst:
@@ -612,6 +623,169 @@ def download(key):
     docs=get_books(pid,'all',{r['id'] for r in rows}) if not ids else []
     return app.response_class(zipped(rows,docs),mimetype='application/zip',
                               headers={'Content-Disposition':'attachment; filename="Folio-'+time.strftime('%Y-%m-%d')+'.zip"'})
+
+
+
+@app.post('/api/<pid>/books/<uid>/change')
+def remove_book(pid,uid):
+    manager(pid)
+    body=data()
+    action=body.get('action')
+    check(action in ('remove','restore'))
+    with g.db:
+        g.db.execute('BEGIN IMMEDIATE')
+        row=g.db.execute('SELECT version FROM books WHERE id=? AND profile=?',(uid,pid)).fetchone()
+        check(row,'Book unavailable.',404)
+        check(body.get('version')==row['version'],'Book changed. Reopen it first.',409)
+        if action=='remove':
+            cur=g.db.execute('INSERT OR IGNORE INTO removed_books VALUES(?,?)',(uid,int(time.time())))
+        else:
+            cur=g.db.execute('DELETE FROM removed_books WHERE id=? AND deleted>?',(uid,time.time()-lib.MONTH))
+        check(cur.rowcount,'Book unavailable.',404)
+        g.db.execute('UPDATE books SET version=version+1 WHERE id=?',(uid,))
+    return {}
+
+
+@app.post('/api/<pid>/folder')
+def new_folder(pid):
+    manager(pid)
+    name=string(data().get('name'),120,True)
+    check(name!='•' and name==organize.zip_folder(name),'Choose a folder name without special path characters.')
+    with g.db:
+        g.db.execute('BEGIN IMMEDIATE')
+        check(not g.db.execute('SELECT id FROM photos WHERE profile=? AND folder=?',(pid,name)).fetchone(),
+              'Folder already exists.',409)
+        uid=lib.ident()
+        check(g.db.execute('INSERT OR IGNORE INTO bins VALUES(?,?,?)',(uid,pid,name)).rowcount,
+              'Folder already exists.',409)
+    return dict(id=uid)
+
+
+@app.post('/api/<pid>/organize')
+def organize_photos(pid):
+    manager(pid)
+    body=data()
+    action=body.get('action')
+    check(action in ('undo','preview','apply'))
+    with g.db:
+        g.db.execute('BEGIN IMMEDIATE')
+        if action=='undo':
+            return dict(count=organize.undo(g.db,pid))
+        method=body.get('method')
+        check(method in ('smart','date','place','topic'))
+        rows=organize.proposed(g.db,pid,method,body.get('replace') is True)
+        summary=organize.preview(rows)
+        if action=='apply':
+            check(body.get('groups')==summary['groups'],'Library changed. Preview the groups again.',409)
+            organize.apply(g.db,pid,rows)
+        return summary
+
+
+
+def extras(pid,mode,allowed):
+    if g.unlocked!=pid:
+        return {}
+    if mode=='trash':
+        gone=g.db.execute("""SELECT b.id,b.document,b.version,r.deleted FROM books b
+             JOIN removed_books r ON r.id=b.id WHERE b.profile=? AND r.deleted>? ORDER BY r.deleted DESC""",
+             (pid,time.time()-lib.MONTH))
+        return dict(removed=[dict(id=r['id'],title=json.loads(r['document'])['title'],
+                                  version=r['version'],deleted=r['deleted']) for r in gone])
+    people={}
+    for row in g.db.execute("""SELECT f.id,f.person,f.photo,p.name FROM faces f
+                               JOIN people p ON p.id=f.person WHERE p.profile=? ORDER BY f.rowid""",(pid,)):
+        if row['photo'] not in allowed:
+            continue
+        group=people.setdefault(row['person'],dict(id=row['person'],name=row['name'],faces=[]))
+        group['faces'].append(dict(id=row['id'],photo=row['photo']))
+    categories={r[0]:r[1] for r in g.db.execute("""SELECT i.photo,i.category FROM features i
+                 JOIN photos p ON p.id=i.photo WHERE p.profile=? AND p.deleted IS NULL""",(pid,)) if r[0] in allowed}
+    undo=g.db.execute("""SELECT count(*) FROM moves m JOIN photos p ON m.photo=p.id
+                     WHERE p.profile=? AND p.folder=m.after""",(pid,)).fetchone()[0]
+    return dict(people=list(people.values()),categories=categories,enabled=discovery.enabled(g.db,pid),
+                folders=organize.existing(g.db,pid),undo=undo)
+
+
+@app.post('/api/<pid>/search')
+def search(pid):
+    manager(pid)
+    body=data()
+    check(discovery.enabled(g.db,pid),'Local indexing is disabled.')
+    query=string(body.get('query'),120,True)
+    mode=body.get('mode')
+    check(mode in ('all','family','private'))
+    allowed={r['id'] for r in listing(pid,mode)}
+    return dict(ids=discovery.ranked(g.db,pid,query,allowed))
+
+
+@app.post('/api/<pid>/index')
+def indexing(pid):
+    manager(pid)
+    check(profile(pid)['password'],'Set a profile password first.')
+    state=data().get('enabled')
+    check(type(state) is bool)
+    with g.db:
+        g.db.execute('INSERT OR REPLACE INTO search_options VALUES(?,?)',(pid,state))
+        if not state:
+            g.db.execute('DELETE FROM features WHERE photo IN (SELECT id FROM photos WHERE profile=?)',(pid,))
+            g.db.execute('DELETE FROM faces WHERE person IN (SELECT id FROM people WHERE profile=?)',(pid,))
+            g.db.execute('DELETE FROM people WHERE profile=?',(pid,))
+    return {}
+
+
+@app.get('/api/<pid>/faces/<face>')
+def face_crop(pid,face):
+    manager(pid)
+    row=g.db.execute("""SELECT f.photo,f.box FROM faces f JOIN photos p ON p.id=f.photo
+                       WHERE f.id=? AND p.profile=? AND p.deleted IS NULL""",(face,pid)).fetchone()
+    check(row,'Unavailable',404)
+    with Image.open(lib.ROOT/'media'/row['photo']/'thumb.jpg') as im:
+        x,y,w,h=json.loads(row['box'])
+        cx,cy=(x+w/2)*im.width,(y+h/2)*im.height
+        r=max(10,max(w*im.width,h*im.height)*.78)
+        crop=im.crop((cx-r,cy-r,cx+r,cy+r))
+        crop.thumbnail((200,200))
+        out=io.BytesIO()
+        crop.save(out,'JPEG',quality=90)
+        out.seek(0)
+    return send_file(out,mimetype='image/jpeg')
+
+
+@app.post('/api/<pid>/person')
+def manage_person(pid):
+    manager(pid)
+    body=data()
+    uid=string(body.get('person'),32,True)
+    action=body.get('action')
+    check(action in ('rename','separate','merge','ignore'))
+    def owns(key):
+        check(g.db.execute('SELECT 1 FROM people WHERE id=? AND profile=?',(key,pid)).fetchone(),
+              'Group unavailable.',404)
+    with g.db:
+        g.db.execute('BEGIN IMMEDIATE')
+        owns(uid)
+        if action=='rename':
+            name=string(body.get('name'),80)
+            g.db.execute('UPDATE people SET name=? WHERE id=?',(name,uid))
+        elif action=='merge':
+            dest=string(body.get('dest'),32,True)
+            owns(dest)
+            check(dest!=uid)
+            g.db.execute('UPDATE faces SET person=? WHERE person=?',(dest,uid))
+        else:
+            face=string(body.get('face'),32,True)
+            check(g.db.execute("""SELECT 1 FROM faces f JOIN photos p ON p.id=f.photo
+                                  WHERE f.id=? AND f.person=? AND p.profile=? AND p.deleted IS NULL""",
+                               (face,uid,pid)).fetchone(),'Face unavailable.',404)
+            if action=='ignore':
+                g.db.execute('DELETE FROM faces WHERE id=?',(face,))
+            else:
+                dest=lib.ident()
+                g.db.execute('INSERT INTO people VALUES(?,?,?)',(dest,pid,string(body.get('name',''),80)))
+                g.db.execute('UPDATE faces SET person=? WHERE id=?',(dest,face))
+        g.db.execute('DELETE FROM people WHERE id=? AND NOT EXISTS (SELECT 1 FROM faces WHERE person=?)',(uid,uid))
+    return {}
+
 
 
 if __name__=='__main__':
