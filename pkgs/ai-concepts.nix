@@ -6,6 +6,7 @@ stdenvNoCC.mkDerivation {
     url = "file:///home/hjalte/documents/ai_concepts";
     rev = "b09617fbc288b833cb156f35cdde3a6cc5846baf";
   };
+  patches = [ ./hub-history/concepts.patch ];
   nativeCheckInputs = [nodejs];
   doCheck = true;
   checkPhase = ''

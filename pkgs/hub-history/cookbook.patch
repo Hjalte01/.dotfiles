@@ -1,0 +1,49 @@
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -36,11 +36,13 @@
+   }, [language])
+
++  const [query, setQuery] = useState('')
++  const category = new URLSearchParams(route.split('?')[1]).get('category') || ''
+   const recipeMatch = route.match(/^\/recipes\/([^/]+)\/?$/)
+
+   return (
+-    <Layout language={language} onLanguageChange={setLanguage} route={route}>
++    <Layout language={language} onLanguageChange={setLanguage} route={recipeMatch ? route : '/'}>
+       {recipeMatch
+         ? <RecipePage language={language} slug={decodeURIComponent(recipeMatch[1])} />
+-        : <HomePage language={language} />}
++        : <HomePage language={language} query={query} setQuery={setQuery} category={category} />}
+     </Layout>
+   )
+--- a/src/pages/HomePage.tsx
++++ b/src/pages/HomePage.tsx
+@@ -1,3 +1,3 @@
+-import { useMemo, useState } from 'react'
++import { useMemo } from 'react'
+ import type { Language } from '../types/recipe'
+ import { recipes } from '../data/recipes'
+@@ -8,10 +8,14 @@
+ interface Props {
+   language: Language
++  query: string
++  setQuery: (value: string) => void
++  category: string
+ }
+
+-export function HomePage({ language }: Props) {
++export function HomePage({ language, query, setQuery, category }: Props) {
+   const copy = ui[language]
+-  const [query, setQuery] = useState('')
+-  const [activeFilter, setActiveFilter] = useState('')
++  const setActiveFilter = (key: string) => {
++    window.location.hash = key ? '/?category=' + encodeURIComponent(key) : '/'
++  }
+
+   const filters = useMemo(() => Array.from(
+@@ -19,4 +23,5 @@
+   ), [])
+
++  const activeFilter = filters.find(f => f.en === category)?.en || ''
+   const matches = useMemo(
+     () => filterRecipes(recipes, language, query, activeFilter),

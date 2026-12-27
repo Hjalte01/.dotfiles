@@ -1,0 +1,30 @@
+--- a/public/app.js
++++ b/public/app.js
+@@ -21,5 +21,16 @@
+  document.querySelector('#concept-grid').innerHTML=cs.length?cs.map((c,i)=>`<a class="concept-card" href="#concept/${c.id}"><div>${pill(c.group)}<span class="card-number">${understood.has(c.id)?'✓':String(concepts.indexOf(c)+1).padStart(2,'0')}</span></div><h3>${escape(c.title)}</h3><p>${escape(c.question)}</p><span class="card-bottom">${c.prerequisites.length?`${c.prerequisites.length} connected foundations`:'Start here'} <span>↗</span></span></a>`).join(''):'<p class="empty">No concepts match. Try a broader term or choose All.</p>';
+ }
++function libraryGroup(){
++ const group=new URLSearchParams(location.search).get('group');
++ return groups.includes(group)?group:'All';
++}
++window.addEventListener('popstate',()=>{
++ if(!document.querySelector('#concept-grid'))return;
++ filter=libraryGroup();
++ document.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===filter)));
++ cards();
++});
+ function home(){
++ filter=libraryGroup();
+  document.title='AI Concepts — ideas, connected';
+  main.innerHTML=`<section class="hero"><div class="hero-copy"><p class="eyebrow"><span class="small-dot"></span> A FIELD GUIDE TO MACHINE LEARNING</p><h1>Ideas make sense<br>when you see<br><em>where they come from.</em></h1><p class="lede">Start with a question. Follow the intuition. Move the pieces until the mathematics feels inevitable.</p><div class="hero-actions"><a class="button primary" href="#concept/surprise">Start with surprise <span>↗</span></a><a class="text-link" href="#map">See how ideas connect →</a></div><div class="hero-meta"><span><strong>${concepts.length}</strong> connected concepts</span><span><strong>${paths.length}</strong> learning paths</span><span>Built from your <strong>ATDL notes</strong></span></div></div><div class="hero-demo"><p class="eyebrow">01 / A SMALL EXPERIMENT</p><h2>Rare things tell you more.</h2><p>A rare outcome carries more surprise.<br>Entropy asks: what is the <em>average</em> surprise?</p>${visualMarkup(byId.get('entropy'))}<a class="text-link" href="#concept/entropy">Follow the idea into entropy →</a></div></section>
+@@ -27,5 +38,9 @@
+  <section id="library"><div class="section-heading"><div><p class="eyebrow">THE CONCEPT ATLAS</p><h2>Find your next “oh, that makes sense.”</h2></div><span class="muted">${understood.size} marked understood · saved on this device</span></div><div class="library-tools"><label class="search"><span>⌕</span><input type="search" id="search" placeholder="Find an idea, e.g. entropy or SGD" aria-label="Search concepts" value="${escape(query)}"></label><div class="filters" role="group" aria-label="Concept categories">${groups.map(g=>`<button data-filter="${g}" aria-pressed="${g===filter}">${g}</button>`).join('')}</div></div><p class="eyebrow result-count" id="result-count" aria-live="polite"></p><div id="concept-grid" class="concept-grid"></div></section>`;
+  cards();mountVisual(byId.get('entropy'));
+- document.querySelector('#search').addEventListener('input',e=>{query=e.target.value;cards();});document.querySelectorAll('[data-filter]').forEach(el=>el.addEventListener('click',()=>{filter=el.dataset.filter;document.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',b===el));cards();}));
++ document.querySelector('#search').addEventListener('input',e=>{query=e.target.value;cards();});document.querySelectorAll('[data-filter]').forEach(el=>el.addEventListener('click',()=>{filter=el.dataset.filter;
++ const next=new URL(location.href);
++ if(filter==='All')next.searchParams.delete('group');else next.searchParams.set('group',filter);
++ if(next.href!==location.href)history.pushState(null,'',next);
++ document.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',b===el));cards();}));
+ }
+ function sourceLink(c){return c.source.startsWith('vault:')?`<span>ATDL vault · ${escape(c.source.slice(6))}</span>`:`<a href="${escape(c.source)}" target="_blank" rel="noreferrer">Read the source ↗</a>`;}

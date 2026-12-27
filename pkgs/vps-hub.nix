@@ -10,7 +10,7 @@ stdenvNoCC.mkDerivation {
   };
 
   # Vortex embeds the full catalog separately from its newest 25 visible links.
-  patches = [ ./manga-shelf/vortex-chapters.patch ];
+  patches = [ ./hub-history/hub.patch ./manga-shelf/vortex-chapters.patch ];
   nativeBuildInputs = [zip] ++ lib.optional (extraApps != []) jq;
   nativeCheckInputs = [ (python3.withPackages (ps: [ ps.pillow ])) ];
   doCheck = true;

@@ -247,10 +247,17 @@ in {
       # Add shared navigation to HTML only; app CSP headers remain intact.
       # The script skips nested frames so game embeds do not get extra controls.
       extraConfig = ''
-        sub_filter '</body>' '<script defer src="/navigation.js"></script></body>';
+        sub_filter '</body>' '<script defer src="/navigation.js"></script><script defer src="/hub-history.js"></script></body>';
         sub_filter_once on;
       '';
       locations = {
+        "= /hub-history.js" = {
+          alias = "${../pkgs/hub-history/views.js}";
+          extraConfig = ''
+            default_type application/javascript;
+            add_header Cache-Control "no-cache" always;
+          '';
+        };
         "= /app-versions.json" = {
           alias = hubVersions;
           extraConfig = ''

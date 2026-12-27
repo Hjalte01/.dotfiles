@@ -1,0 +1,10 @@
+--- a/website/studio_static/nav.js
++++ b/website/studio_static/nav.js
+@@ -36,5 +36,6 @@
+     const url = new URL(location.href);
+     if (game) url.searchParams.set('game', game); else url.searchParams.delete('game');
+-    history.replaceState({}, '', url);
++    // Design's own navigate() pushes once after saving the active review.
++    if (active === 'assets' && url.href !== location.href) history.pushState({}, '', url);
+     update();
+     window.dispatchEvent(new CustomEvent("studio-game-change", {detail:{game}}));

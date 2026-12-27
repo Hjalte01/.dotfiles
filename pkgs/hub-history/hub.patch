@@ -1,0 +1,65 @@
+--- a/public/roblox-sites/app.js
++++ b/public/roblox-sites/app.js
+@@ -132,6 +132,18 @@
+       project.append(new Option(name, name));
+     }
+-    render();
+-    project.addEventListener("change", render);
++    const restore = () => {
++      const selected = new URLSearchParams(location.search).get("game");
++      project.value = projects.includes(selected) ? selected : "";
++      render();
++    };
++    restore();
++    window.addEventListener("popstate", () => setTimeout(restore, 0));
++    project.addEventListener("change", () => {
++      const url = new URL(location.href);
++      if (project.value) url.searchParams.set("game", project.value);
++      else url.searchParams.delete("game");
++      if (url.href !== location.href) history.pushState(null, "", url);
++      render();
++    });
+     search.addEventListener("input", render);
+   } catch {
+@@ -228,9 +240,22 @@
+   }
+
++  function restoreModel() {
++    const id = new URLSearchParams(location.search).get("model");
++    index = Math.max(0, items.findIndex(item => String(item.id) === id));
++    show();
++  }
++
++  function showModel() {
++    const url = new URL(location.href);
++    url.searchParams.set("model", items[index].id);
++    if (url.href !== location.href) history.pushState(null, "", url);
++    show();
++  }
++
+   function move(step) {
+     if (pending) return;
+     index = (index + step + items.length) % items.length;
+     if (snapshot) message.textContent = "";
+-    show();
++    showModel();
+   }
+
+@@ -270,7 +295,7 @@
+       } else {
+         const count = items.filter(item => rating(item.id) !== null).length;
+-        if (change && change.previous === null && count < items.length) {
++        if (change && change.id === items[index].id && change.previous === null && count < items.length) {
+           index = (index + 1) % items.length;
+-          show();
++          showModel();
+         }
+         message.textContent = count ? `${count} of ${items.length} rated · Saved` : "";
+@@ -288,5 +313,6 @@
+     if (document.visibilityState === "visible") sync();
+   });
+-  show();
++  window.addEventListener("popstate", restoreModel);
++  restoreModel();
+   sync();
+   return deck;

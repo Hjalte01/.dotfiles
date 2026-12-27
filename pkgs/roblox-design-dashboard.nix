@@ -9,10 +9,18 @@ stdenvNoCC.mkDerivation {
   version = "1.0.0";
   src = import ./roblox-studio-source.nix;
   patches = [
+    ./hub-history/studio.patch
     ../patches/roblox-design-active-jobs.patch
     # Monitor status is available before the first scheduler heartbeat.
     ../patches/roblox-review-scheduler-test.patch
   ];
+  # Switching games and leaving an incompatible map is a single navigation.
+  postPatch = ''
+    substituteInPlace website/studio_static/studio.js \
+      --replace-fail "history.replaceState({},''',url);updateGlobal();" "updateGlobal();" \
+      --replace-fail "}else if(state.mapId)renderMap();else renderHome();" "}else{if(url.href!==location.href)history.pushState({},''',url);if(state.mapId)renderMap();else renderHome();}" \
+      --replace-fail "state.mapId=new URLSearchParams(location.search).get('map');try" "state.game=new URLSearchParams(location.search).get('game')||''';updateGlobal();state.mapId=new URLSearchParams(location.search).get('map');try"
+  '';
   dontBuild = true;
   nativeBuildInputs = [ makeWrapper ];
   nativeCheckInputs = [ python nodejs_22 git bubblewrap rsync ];

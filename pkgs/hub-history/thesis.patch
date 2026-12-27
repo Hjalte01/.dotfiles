@@ -1,0 +1,204 @@
+--- a/src/lib/links.ts
++++ b/src/lib/links.ts
+@@ -4,4 +4,10 @@
+ // A rejected History API call must not break the controls or a copied link.
+ let pending=0;
++// Explicit navigation is a history step. Keep transient slider and drag
++// updates on replaceAddress so Back never scrubs through a drag.
++export function navigate(u:URL){
++  clearTimeout(pending);
++  if(location.href!==u.href)history.pushState(null,"",u);
++}
+ export function replaceAddress(u:URL,delay=0){
+   clearTimeout(pending);
+--- a/src/components/ProjectQuestions.astro
++++ b/src/components/ProjectQuestions.astro
+@@ -36,5 +36,5 @@
+ </section>
+ <script>
+-  import {replaceAddress} from "../lib/links";
++  import {navigate} from "../lib/links";
+   const tabs=Array.from(document.querySelectorAll<HTMLButtonElement>("[data-category]"));
+   const prompts=Array.from(document.querySelectorAll<HTMLButtonElement>("[data-question]"));
+@@ -53,5 +53,5 @@
+       const u=new URL(location.href);
+       u.searchParams.set("ask",id.slice(7));u.hash="answers";
+-      replaceAddress(u);
++      navigate(u);
+     }
+   }
+--- a/src/components/ActivityPicker.astro
++++ b/src/components/ActivityPicker.astro
+@@ -35,5 +35,5 @@
+ </section>
+ <script>
+-  import {replaceAddress} from "../lib/links";
++  import {navigate} from "../lib/links";
+   const tabs=Array.from(document.querySelectorAll<HTMLButtonElement>("[data-activity-group]"));
+   const cards=Array.from(document.querySelectorAll<HTMLElement>("[data-activity]"));
+@@ -52,10 +52,10 @@
+     }
+     if(suggestion)status.textContent="Suggestion · "+suggestion.querySelector("h3")!.textContent;
+-    else if(sync)status.textContent=label+" activities";
++    else status.textContent=label+" activities";
+     if(sync){
+       const here=new URL(location.href);
+       here.searchParams.set("play",suggestion?.dataset.activity??group);
+       here.hash="play";
+-      replaceAddress(here);
++      navigate(here);
+     }
+   }
+@@ -69,8 +69,12 @@
+     select(chosen.dataset.bucket!,chosen);
+   };
+-  const id=new URL(location.href).searchParams.get("play");
+-  const suggestion=cards.find(c=>c.dataset.activity===id);
+-  if(suggestion)select(suggestion.dataset.bucket!,suggestion,false);
+-  else if(id&&tabs.some(t=>t.dataset.activityGroup===id))select(id,undefined,false);
++  function restore(){
++    const id=new URL(location.href).searchParams.get("play");
++    const suggestion=cards.find(c=>c.dataset.activity===id);
++    const group=tabs.find(t=>t.dataset.activityGroup===id)??tabs[0];
++    select(suggestion?.dataset.bucket??group.dataset.activityGroup!,suggestion,false);
++  }
++  restore();
++  window.addEventListener("popstate",restore);
+ </script>
+ <style>
+--- a/src/components/ResearchBrief.astro
++++ b/src/components/ResearchBrief.astro
+@@ -39,5 +39,5 @@
+ </div>}
+ <script>
+-  import {replaceAddress} from "../lib/links";
++  import {navigate} from "../lib/links";
+   for(const panel of document.querySelectorAll<HTMLElement>("[data-briefs]")){
+     const pick=panel.querySelector<HTMLSelectElement>("[data-brief-choose]")!;
+@@ -58,5 +58,5 @@
+         here.hash=panel.dataset.briefs!;
+         here.searchParams.set("brief",pick.value);
+-        replaceAddress(here);
++        navigate(here);
+       }
+     };
+@@ -64,7 +64,10 @@
+     panel.querySelector("[data-before]")!.addEventListener("click",()=>choose(pick.selectedIndex-1));
+     panel.querySelector("[data-after]")!.addEventListener("click",()=>choose(pick.selectedIndex+1));
+-    const requested=new URL(location.href).searchParams.get("brief");
+-    const start=items.findIndex(i=>i.dataset.brief===requested);
+-    if(start>=0)choose(start,false);
++    function restore(){
++      const requested=new URL(location.href).searchParams.get("brief");
++      choose(Math.max(0,items.findIndex(i=>i.dataset.brief===requested)),false);
++    }
++    restore();
++    window.addEventListener("popstate",()=>setTimeout(restore,0));
+   }
+ </script>
+--- a/src/lib/tour.ts
++++ b/src/lib/tour.ts
+@@ -2,5 +2,5 @@
+ import {secant} from "./math";
+ import {frame,pixels} from "./frame";
+-import {replaceQuery,siteUrl} from "./links";
++import {navigate,siteUrl} from "./links";
+
+ export function initTour(){
+@@ -97,5 +97,8 @@
+     }
+     const step=questions[here]?.id??"recap";
+-    replaceQuery({step});
++    const url=new URL(location.href);
++    url.searchParams.set("step",step);
++    if(focus)navigate(url);
++    else if(url.href!==location.href)history.replaceState(null,"",url);
+     save();
+     if(focus){
+@@ -149,3 +152,7 @@
+   start.addEventListener("input",curve);
+   curve();go(here,false);
++  window.addEventListener("popstate",()=>{
++    const step=new URLSearchParams(location.search).get("step");
++    go(step==="recap"?length:questions.findIndex(q=>q.id===step),false);
++  });
+ }
+--- a/src/lib/study-view.ts
++++ b/src/lib/study-view.ts
+@@ -1,4 +1,4 @@
+ import {begin,practiceKey,submit,report,restoreRound,encodeRound,type Item,type Round,type Mode} from "./practice";
+-import {esc,replaceQuery} from "./links";
++import {esc,navigate} from "./links";
+
+ export function initDeck(deck:HTMLElement){
+@@ -111,9 +111,11 @@
+   function go(position:number){
+     if(!Number.isInteger(position)||position<0||position>round.order.length||(!full&&position===round.order.length))return;
+-    round.position=position;draw(true);
++    round.position=position;draw(true);address();
+   }
+   function fresh(mode:Mode,selected="",forget=false){
++    if(forget)rounds.clear();
+     round=begin(items,mode,selected,forget?undefined:round);
+-    if(full)replaceQuery({topic:round.topic});
++    key=crypto.randomUUID();
++    address();
+     for(const n of nodes)answer(n,-1,true);
+     draw(true);
+@@ -147,5 +149,5 @@
+         round.position=0;round.answers.fill(-1);
+         for(const n of nodes)answer(n,-1,true);
+-        draw(true);
++        draw(true);address();
+       }
+       if(d.clear!==undefined){
+@@ -157,4 +159,48 @@
+   }
+   for(const n of nodes)answer(n,-1,true);
+-  draw();
++  // Store only card IDs in URLs. A fresh tab can find the card in the
++  // full deck even if it has no copy of this tab's shuffled practice set.
++  const rounds=new Map<string,Round>();
++  let key=crypto.randomUUID();
++  function address(initial=false){
++    rounds.set(key,round);
++    if(rounds.size>40)rounds.delete(rounds.keys().next().value!);
++    const url=new URL(location.href);
++    const id=round.order[round.position]??"results";
++    url.searchParams.set("card",id);
++    if(full){
++      if(round.topic)url.searchParams.set("topic",round.topic);
++      else url.searchParams.delete("topic");
++      url.searchParams.set("deck",round.mode);
++    }
++    if(!initial)navigate(url);
++    history.replaceState({...history.state,practice:key},"",url);
++  }
++  function restore(){
++    const q=new URLSearchParams(location.search);
++    const id=q.get("card");
++    const previous=rounds.get(history.state?.practice);
++    if(previous&&previous!==round){
++      key=history.state.practice;
++      previous.seen=round.seen.slice();
++      previous.missed=round.missed.slice();
++      round=previous;
++      for(const node of nodes)answer(node,-1,true);
++    }
++    if(!id&&!full)round.position=0;
++    if(id&&(cardNodes.has(id)||id==="results")){
++      const topic=q.get("topic")||"";
++      const mode=q.get("deck");
++      if(!previous&&full&&(round.topic!==topic||mode!==round.mode)){
++        key=crypto.randomUUID();
++        round=begin(items,mode==="quick"||mode==="retry"?mode:"all",topic,round);
++      }
++      if(id!=="results"&&!round.order.includes(id))round=begin(items,"all","",round);
++      round.position=id==="results"&&full?round.order.length:Math.max(0,round.order.indexOf(id));
++    }
++    draw();
++  }
++  restore();
++  if(full)address(true);
++  window.addEventListener("popstate",()=>setTimeout(restore,0));
+ }

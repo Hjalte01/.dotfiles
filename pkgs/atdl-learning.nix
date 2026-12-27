@@ -23,6 +23,7 @@ in buildNpmPackage {
       && !(lib.hasPrefix "${source}/public/" path);
   }) // { inherit (source) rev revCount; };
 
+  patches = [ ./hub-history/atdl.patch ];
   npmDepsFetcherVersion = 2;
   npmDepsHash = "sha256-adTEJH/q19AvxFudsMRawtRu/plcsTZ7hHL6MZy6b48=";
   ASTRO_TELEMETRY_DISABLED = "1";

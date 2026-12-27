@@ -1,0 +1,38 @@
+--- a/src/components/StudyDeck.astro
++++ b/src/components/StudyDeck.astro
+@@ -74,5 +74,5 @@
+     const availableCards = () => cards.filter((card) => !filter?.value || card.dataset.topic === filter.value);
+
+-    const renderDeck = () => {
++    const renderDeck = (navigate = true) => {
+       const available = availableCards();
+       current = Math.min(current, Math.max(available.length - 1, 0));
+@@ -83,4 +83,10 @@
+       if (next) next.disabled = current >= available.length - 1 || available.length === 0;
+       if (printLink) printLink.href = withBase(filter?.value ? `/study/print?topic=${encodeURIComponent(filter.value)}` : "/study/print");
++      if (!navigate) return;
++      const url = new URL(location.href);
++      if (filter?.value) url.searchParams.set("topic", filter.value);
++      else if (filter) url.searchParams.delete("topic");
++      url.searchParams.set("card", String(current + 1));
++      if (url.href !== location.href) history.pushState(null, "", url);
+     };
+
+@@ -116,7 +122,14 @@
+     });
+
+-    const requestedTopic = new URLSearchParams(window.location.search).get("topic") ?? deck.dataset.initialTopic;
+-    if (filter && requestedTopic && Array.from(filter.options).some((option) => option.value === requestedTopic)) filter.value = requestedTopic;
+-    renderDeck();
++    function restore() {
++      const params = new URLSearchParams(location.search);
++      const topic = params.get("topic") || deck.dataset.initialTopic || "";
++      if (filter) filter.value = [...filter.options].some(o => o.value === topic) ? topic : "";
++      const number = Number(params.get("card"));
++      current = Number.isSafeInteger(number) && number > 0 ? number - 1 : 0;
++      renderDeck(false);
++    }
++    restore();
++    window.addEventListener("popstate", () => setTimeout(restore, 0));
+   });
+ </script>

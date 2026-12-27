@@ -10,6 +10,7 @@ buildNpmPackage {
   };
   sourceRoot = "source/learning_site";
 
+  patches = [ ./hub-history/thesis.patch ];
   npmDepsFetcherVersion = 2;
   npmDepsHash = "sha256-0ADCCV1tdQ8Dktb+NLFqDlbnKN6q4pZgOFTJuLTOIi8=";
   SITE_BASE = "/thesis/";
