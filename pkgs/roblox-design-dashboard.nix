@@ -1,4 +1,4 @@
-{ stdenvNoCC, python3, nodejs_22, git, makeWrapper, callPackage }:
+{ stdenvNoCC, python3, nodejs_22, git, bubblewrap, rsync, makeWrapper, callPackage }:
 let
   python = python3.withPackages (p: [ p.numpy p.pillow p.flask p.pywebpush p.cryptography ]);
   queue = callPackage ./codex-queue.nix {};
@@ -8,10 +8,14 @@ stdenvNoCC.mkDerivation {
   pname = "roblox-design-dashboard";
   version = "1.0.0";
   src = import ./roblox-studio-source.nix;
-  patches = [ ../patches/roblox-design-active-jobs.patch ];
+  patches = [
+    ../patches/roblox-design-active-jobs.patch
+    # Monitor status is available before the first scheduler heartbeat.
+    ../patches/roblox-review-scheduler-test.patch
+  ];
   dontBuild = true;
   nativeBuildInputs = [ makeWrapper ];
-  nativeCheckInputs = [ python nodejs_22 git ];
+  nativeCheckInputs = [ python nodejs_22 git bubblewrap rsync ];
   PYTHONPATH = "${queue}/${python3.sitePackages}";
   passthru = { inherit python; };
   doCheck = true;

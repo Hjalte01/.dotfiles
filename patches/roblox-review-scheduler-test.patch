@@ -1,0 +1,12 @@
+--- a/website/tests/test_visual_review.py
++++ b/website/tests/test_visual_review.py
+@@ -310,5 +310,8 @@
+             with self.subTest(max_parallel_jobs=invalid), self.assertRaises(ReviewError):
+                 self.store.set_settings({'max_parallel_jobs': invalid})
+-        self.assertIsNone(self.store.state()['scheduler'])
++        initial = self.store.state()['scheduler']
++        self.assertTrue(initial['stale'])
++        self.assertNotIn('active_jobs', initial)
++        self.assertEqual(initial['monitor_runs']['status'], 'off')
+         self.store.publish_scheduler({'max_parallel_jobs': 2, 'active_jobs': 1})
+         live = ReviewStore(self.repo, self.state).state()['scheduler']

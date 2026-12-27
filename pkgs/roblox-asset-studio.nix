@@ -2,7 +2,7 @@
 let
   queue = callPackage ./codex-queue.nix {};
   source = import ./roblox-studio-source.nix;
-  toolkitSource = source + "/games/asset_design_lab/experiment/toolkit";
+  toolkitSource = source + "/labs/asset_design_lab/experiment/toolkit";
   modules = importNpmLock.buildNodeModules {
     npmRoot = toolkitSource;
     nodejs = nodejs_22;
