@@ -2,6 +2,7 @@
 
 let
   sunshine = um870MediaPkgs.sunshine;
+  games = pkgs.callPackage ../pkgs/lps-games.nix {};
   streamUser = "hjalte";
   runtime = "/run/lps-roblox";
   userRuntime = "/run/user/1000";
@@ -36,6 +37,13 @@ let
         }];
       }
       { name = "Desktop"; }
+      {
+        name = "Games";
+        "prep-cmd" = [{
+          do = "${playerService} start lps-games.service";
+          undo = "${playerService} stop lps-games.service";
+        }];
+      }
     ];
   });
   sunshineConfig = pkgs.writeText "lps-sunshine.conf" ''
@@ -66,6 +74,8 @@ let
     XDG_DATA_DIRS = "/run/current-system/sw/share:/etc/profiles/per-user/${streamUser}/share";
   };
 in {
+  environment.systemPackages = [ games pkgs.steam-run ];
+
   services.flatpak.enable = true;
 
   services.seatd.enable = true;
@@ -113,6 +123,12 @@ in {
     };
     path = with pkgs; [ bashInteractive swaybg pulseaudio systemd ];
     preStart = ''
+      # The render node can appear after user@1000 starts on cold boot.
+      # Without it Sway and all its game clients fall back to software.
+      for _ in {1..80}; do
+        if [ -w "$WLR_RENDER_DRM_DEVICE" ]; then break; fi
+        sleep 0.25
+      done
       for _ in {1..20}; do
         if [ -S "$XDG_RUNTIME_DIR/pulse/native" ]; then break; fi
         sleep 0.25
@@ -123,7 +139,7 @@ in {
       exec /run/current-system/sw/bin/sway --config ${swayConfig}
     '';
     postStop = ''
-      systemctl --user --no-block stop lps-roblox-player.service || true
+      systemctl --user --no-block stop lps-roblox-player.service lps-games.service || true
       if [ -s ${runtime}/pulse-module ]; then
         pactl unload-module "$(cat ${runtime}/pulse-module)" || true
       fi
@@ -157,6 +173,32 @@ in {
       RuntimeDirectory = "lps-roblox-player";
       RuntimeDirectoryMode = "0700";
       UMask = "0077";
+    };
+  };
+
+  systemd.user.services.lps-games = {
+    description = "Game library on the private Moonlight desktop";
+    environment = sessionEnvironment // {
+      PULSE_SINK = "lps_roblox";
+      SDL_AUDIODRIVER = "pulseaudio";
+      SDL_AUDIO_DRIVER = "pulseaudio";
+      SDL_VIDEODRIVER = "wayland,x11";
+      SDL_VIDEO_DRIVER = "wayland,x11";
+    };
+    path = with pkgs; [ bash coreutils pulseaudio python3 steam-run ];
+    script = ''
+      /run/current-system/sw/bin/swaymsg workspace 11
+      export PATH="$PATH:/run/current-system/sw/bin:/etc/profiles/per-user/${streamUser}/bin"
+      exec ${games}/bin/lps-games library
+    '';
+    postStop = ''
+      /run/current-system/sw/bin/swaymsg workspace 10 || true
+    '';
+    serviceConfig = {
+      EnvironmentFile = "${runtime}/session";
+      UMask = "0077";
+      NoNewPrivileges = true;
+      TimeoutStopSec = "10s";
     };
   };
 
