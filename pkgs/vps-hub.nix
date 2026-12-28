@@ -6,7 +6,7 @@ stdenvNoCC.mkDerivation {
   # Keep deployment source tied to a reviewed commit, never a dirty worktree.
   src = builtins.fetchGit {
     url = "file:///home/hjalte/documents/vps-hub";
-    rev = "530f02b65d4ec3e9beb63e64ee8ac71b3f1cfd55";
+    rev = "44f55485b4a48f3d0fb2c74a28dcce2d8e78b6fd";
   };
 
   # Vortex embeds the full catalog separately from its newest 25 visible links.
