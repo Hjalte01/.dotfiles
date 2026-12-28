@@ -1,5 +1,7 @@
 # LPS command picker
 
+On the PC, press **Super+Space** and search for `lps-cmd` to open the picker in Ghostty.
+
 Run `lps-cmd` on the PC or the LPS. Type a few words to filter the list,
 or start with a search such as `lps-cmd games`, `lps-cmd saves` or
 `lps-cmd connect`. The preview shows the full command. Click a row or press

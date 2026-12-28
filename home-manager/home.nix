@@ -329,6 +329,7 @@ in {
     waybar
     rofi
     appLauncher
+    (pkgs.callPackage ../pkgs/lps-cmd-desktop.nix {})
     desktopWhichKey
     windowOverview
     hyprsunset
