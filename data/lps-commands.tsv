@@ -1,0 +1,57 @@
+PC	Games	Send a new game folder over LAN	rsync -a --safe-links "/path/to/My Game" lps-lan:Games/
+PC	Games	Send a new game folder over Tailscale	rsync -a --safe-links "/path/to/My Game" lps:Games/
+PC	Saves	Copy Ren'Py saves to LPS (keep existing)	rsync -a --safe-links --ignore-existing ~/.renpy/"Game-ID" lps-lan:.renpy/
+PC	Saves	Copy Ren'Py saves to PC (keep existing)	rsync -a --safe-links --ignore-existing lps-lan:.renpy/"Game-ID" ~/.renpy/
+PC	Saves	Send new saves via Tailscale	rsync -a --safe-links --ignore-existing ~/.renpy/"Game-ID" lps:.renpy/
+PC	Saves	Fetch new saves via Tailscale	rsync -a --safe-links --ignore-existing lps:.renpy/"Game-ID" ~/.renpy/
+Both	Saves	Find Ren'Py save folders	ls -lt ~/.renpy/
+LPS	Games	List games and launch commands	lps-games list
+LPS	Games	Use a shell launcher	lps-games set "My Game" steam-run ./Game.sh
+LPS	Games	Use a non-executable shell script	lps-games set "My Game" steam-run bash ./Game.sh
+LPS	Games	Use a Python launcher	lps-games set "My Game" steam-run python3 ./Game.py
+LPS	Games	Set a custom command with arguments	lps-games set "My Game" steam-run ./bin/game --fullscreen
+LPS	Games	Restore automatic launcher detection	lps-games reset "My Game"
+LPS	Games	Open the game library folder	cd ~/Games
+LPS	Games	Show game launcher errors	journalctl --user -u lps-games -n 50 --no-pager
+LPS	Stream	Check Moonlight and the virtual display	systemctl status lps-roblox-stream lps-roblox-desktop
+LPS	Stream	Check Games and Roblox Player	systemctl --user status lps-games lps-roblox-player
+LPS	Stream	Show Sunshine logs	journalctl -u lps-roblox-stream -n 50 --no-pager
+LPS	Stream	Check audio outputs	pactl list short sinks
+LPS	Roblox	Check the Studio desktop	systemctl --user status studio-desktop
+LPS	Roblox	Open the Roblox project	cd ~/documents/roblox-gamemodes
+PC	Connect	LPS via home network	ssh lps-lan
+PC	Connect	LPS via Tailscale	ssh lps
+PC	Connect	LPS shortcut from the main PC	lps
+PC	Connect	Legacy VPS shortcut to the LPS	ssh vps
+PC	Connect	Roblox tmux via home network	cxr
+PC	Connect	Roblox tmux via Tailscale	cxrt
+PC	Connect	Run one LPS command over LAN	ssh lps-lan 'lps-games list'
+PC	Games	Test a local shell game in its folder	steam-run ./Game.sh
+PC	Games	Test a local Python game in its folder	steam-run python3 ./Game.py
+PC	Devices	Refresh LPS capacity	devices refresh lps
+PC	Devices	Show LPS specifications	devices show lps
+Both	Devices	Compare available resources	devices check --ram 4 --cpus 2 --disk 12
+Both	Devices	Browse devices	devices
+Both	Connect	Check Tailscale peers	tailscale status
+LPS	Hub	Share a file in Hub Downloads for 24 hours	hub-download "/path/to/file" "Download name.pdf"
+LPS	Hub	Check private Hub routing	tailscale serve status
+LPS	Hub	Check Codex Queue and web server	systemctl status codex-queue nginx
+LPS	Hub	Show Codex Queue logs	journalctl -u codex-queue -n 50 --no-pager
+Both	tmux	List sessions	tmux list-sessions
+LPS	tmux	Switch to Roblox inside tmux	tmux switch-client -t roblox
+LPS	tmux	Switch to main inside tmux	tmux switch-client -t main
+Both	tmux	Open main session from outside tmux	ta
+Both	tmux	Show the latest paste buffer	tmux show-buffer
+Both	Shell	Copy text	c "Text to copy"
+Both	Shell	Show clipboard or tmux buffer	p
+Both	Shell	Copy command and its output	cmdc "pwd"
+Both	Shell	Search command history	history
+Both	Config	Open dotfiles	dots
+Both	Config	Edit host configuration	conf
+Both	Config	Edit Home Manager configuration	home
+Both	Config	Reload Bash settings	brc.
+Both	Config	Rebuild this host	nxb
+Both	Roblox	Show Open Cloud setup	roblox-cloud status
+Both	Roblox	Check Open Cloud access	roblox-cloud check
+Both	Roblox	Preview an asset upload	roblox-cloud upload "/path/to/file" --name "Asset name" --dry-run
+Both	Roblox	Check an asset upload	roblox-cloud operation OPERATION_ID

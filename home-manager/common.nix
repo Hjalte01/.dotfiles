@@ -135,6 +135,7 @@ in {
   };
 
   home.packages = with pkgs; [
+    (pkgs.callPackage ../pkgs/lps-cmd.nix {})
     (writeShellScriptBin "c" ''
       source ${../bash/clipboard.sh}
       c "$@"

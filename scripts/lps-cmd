@@ -1,0 +1,65 @@
+# shellcheck shell=bash
+# Loaded by pkgs/lps-cmd.nix with the shared clipboard helpers and catalog.
+state=${XDG_STATE_HOME:-"$HOME/.local/state"}/lps-cmd
+case ${1:-} in
+  -h|--help)
+    printf '%s\n' 'lps-cmd [search terms]   Click a row or press Enter to copy it for editing.' \
+      'lps-cmd --last           Copy the last selection again.' \
+      'lps-cmd --list           Print the command catalog.' \
+      'Esc cancels. In tmux, press Ctrl+A then ] to paste.'
+    exit 0
+    ;;
+  --list)
+    cat "$catalog"
+    exit 0
+    ;;
+  --last)
+    if [[ ! -s $state/last ]]; then
+      echo 'Pick a command with lps-cmd first.' >&2
+      exit 1
+    fi
+    selection=$(<"$state/last")
+    ;;
+  *)
+    # Keep user fzf bindings from turning this copy-only menu into a runner.
+    selection=$(FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf \
+      --layout=reverse --border=rounded --border-label=' LPS commands ' \
+      --header='Click or Enter to copy   ·   Esc to cancel' --prompt='Search › ' \
+      --color='label:117,prompt:117,header:109,pointer:121,hl:121,hl+:121' \
+      --highlight-line --pointer="▶" --tabstop=8 --no-hscroll --delimiter=$'\t' \
+      --bind='left-click:accept,enter:accept' --query="$*" \
+      --preview='printf "%s\n" {4}' --preview-window='down,3,wrap,border-rounded' \
+      --preview-label=' Command to copy ' < "$catalog") || {
+      status=$?
+      case $status in 1|130) exit 0 ;; *) exit "$status" ;; esac
+    }
+    ;;
+esac
+
+IFS=$'\t' read -r host category title cmd <<< "$selection"
+if [[ -z $host || -z $category || -z $title || -z $cmd || $cmd == *[[:cntrl:]]* ]]; then
+  echo 'Invalid command entry.' >&2
+  exit 1
+fi
+
+if [[ ${1:-} != --last ]]; then
+  umask 077
+  mkdir -p "$state"
+  tmp=$(mktemp "$state/last.XXXXXXXX")
+  trap 'rm -f -- "$tmp"' EXIT
+  printf '%s' "$selection" > "$tmp"
+  mv -f -- "$tmp" "$state/last"
+fi
+
+# SSH clients may block OSC 52. Always leave a tmux buffer as a fallback.
+if [[ -n ${TMUX:-} && -z ${SSH_CONNECTION:-}${SSH_TTY:-} ]]; then
+  printf '%s' "$cmd" | tmux load-buffer -
+fi
+if [[ -n ${SSH_CONNECTION:-}${SSH_TTY:-} ]]; then
+  unset WAYLAND_DISPLAY
+fi
+printf '%s' "$cmd" | copy_stdin
+printf 'Copied [%s]  %s\n' "$host" "$cmd"
+if [[ -n ${TMUX:-} ]]; then
+  echo 'Paste with Ctrl+A then ] and edit before pressing Enter.'
+fi
