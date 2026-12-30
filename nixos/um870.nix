@@ -218,6 +218,9 @@ in {
   home-manager.extraSpecialArgs = { inherit openCodeApi; };
   systemd.services.codex-queue.path = [ openCodeApi ];
 
+  # The deployment-request watcher handles new work immediately.
+  systemd.timers.codex-queue-deploy.timerConfig.OnUnitInactiveSec = lib.mkForce "60s";
+
   # The old VPS owns scheduled work until its final data snapshot is installed.
   systemd.services.codex-queue.unitConfig.ConditionPathExists = "/var/lib/um870-migration/ready";
   systemd.services.codex-queue-deploy.unitConfig.ConditionPathExists = "/var/lib/um870-migration/ready";
