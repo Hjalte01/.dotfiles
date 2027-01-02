@@ -245,6 +245,7 @@
 in {
   imports = [
     ./common.nix
+    ./codex-reset.nix
     ./dictation.nix
   ];
 
